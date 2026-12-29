@@ -65,17 +65,25 @@ The original Make targets remain available, including `make run`, `make nx2`,
 
 ## Editing
 
+Use **View → Font…** (⌘T) to choose a proportional or monospaced editor font.
+⌘+ and ⌘− adjust the size by one point. **Reset Font** (⌘0) restores the
+15-point system monospaced font. The choice applies to all nepm documents
+and persists across launches. It leaves file contents and nx2 unchanged.
+
 Use **View → Appearance** to select **Follow System** (the default),
 **Light** or **Dark**. The choice applies to all nepm windows and persists
 across launches. **View → Toggle Syntax Colours** controls highlighting
 separately.
 
-**View → Syntax Palette** selects EPM (the default), LPEX Default,
-LPEX Black, LPEX Gray or LPEX Indigo across all nepm windows. nepm
-remembers the choice. The four LPEX palettes use the original 16 RGB
-entries from VisualAge for C++ 4.0 for OS/2. Their editor backgrounds,
-text and caret colours stay fixed when the macOS appearance changes.
-Select EPM to return to adaptive colours and the profile settings.
+**View → Syntax Palette** selects EPM (the default), four classic LPEX
+palettes or Solarized across all nepm windows. nepm remembers the choice.
+Solarized follows the selected appearance, switching between a cream and
+a deep blue-green background. It uses the same syntax rules as EPM.
+
+Every palette follows **View → Appearance**. LPEX Default and Gray keep
+their original OS/2 colours in Light mode and use charcoal in Dark mode.
+LPEX Black and Indigo keep their original colours in Dark mode and use
+white and pale lavender backgrounds respectively in Light mode.
 
 LPEX uses nepm’s existing keyword tables and optional DSLSH parser.
 Recognised tokens follow the classic language profiles where possible,
@@ -83,7 +91,7 @@ including underlined REXX labels and C preprocessor directives. Token
 classification can differ from IBM's parsers. The palettes are built in
 and require no VisualAge installation.
 
-Uncheck **View → Show OS/2 Menu Row** to use just the macOS menu bar.
+Uncheck **View → Show Menu Row** to use just the macOS menu bar.
 Check it again to restore the row in every editor window. The row is
 shown by default and nepm remembers the setting across launches.
 

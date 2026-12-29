@@ -119,16 +119,27 @@ private let lpexPalettes: [(String,[NSColor])] = [
     ].map(paletteColor)),
 ]
 
+// Solarized accents in EPM index order. Keep explicit dark/light pairs intact.
+private let solarizedPalette = [
+    0x002b36, 0x268bd2, 0x859900, 0x2aa198, 0xdc322f, 0xd33682, 0xcb4b16, 0x586e75,
+    0x657b83, 0x268bd2, 0x859900, 0x2aa198, 0xcb4b16, 0x6c71c4, 0xb58900, 0xfdf6e3
+].map(paletteColor)
+
 private final class PaletteController: NSObject {
     let menu = NSMenu(title:"Syntax Palette")
     let defaults: UserDefaults
     private let key = "SyntaxPalette"
     private(set) var colors: [NSColor]?
+    private(set) var solarized = false
+    private var darkColors: [NSColor]?
+    private var lightColors: [NSColor]?
+
+    func lpexColors(dark: Bool) -> [NSColor]? { dark ? darkColors : lightColors }
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
         super.init()
-        for title in ["EPM"] + lpexPalettes.map({ "LPEX " + $0.0 }) {
+        for title in ["EPM"] + lpexPalettes.map({ "LPEX " + $0.0 }) + ["Solarized"] {
             menu.addItem(withTitle:title,action:#selector(selectPalette(_:)),keyEquivalent:"").target = self
         }
         restore()
@@ -137,7 +148,20 @@ private final class PaletteController: NSObject {
     func restore() {
         let saved = defaults.string(forKey:key)
         let index = menu.items.firstIndex { $0.title == saved } ?? 0
-        colors = index == 0 ? nil : lpexPalettes[index-1].1
+        solarized = menu.items[index].title == "Solarized"
+        colors = index == 0 || solarized ? nil : lpexPalettes[index-1].1
+        darkColors = colors
+        lightColors = colors
+        if let colors, colors[15].brightnessComponent > 0.8 {
+            // Preserve the LPEX hues, lifting dark inks off the charcoal canvas.
+            darkColors = colors.map { $0.blended(withFraction:0.45,of:.white) ?? $0 }
+            darkColors?[0] = paletteColor(0xe4e4e4)
+            darkColors?[15] = paletteColor(0x1e1e1e)
+        } else if let colors {
+            // Black and Indigo have bright inks designed for a dark canvas.
+            lightColors = colors.map { $0.blended(withFraction:0.5,of:.black) ?? $0 }
+            lightColors?[15] = paletteColor(colors[15] == paletteColor(0) ? 0xffffff : 0xf4f1ff)
+        }
         for (i,item) in menu.items.enumerated() { item.state = i == index ? .on : .off }
     }
 
@@ -158,6 +182,8 @@ let projectRoot: String = {
 
 private final class Syntax {
     private var appliedPalette: [NSColor]?
+    private var appliedDark: Bool?
+    private var appliedSolarized = false
     var definitions: OpaquePointer?
     var name: String?
     private var parsed = false
@@ -178,13 +204,23 @@ private final class Syntax {
         let range = NSRange(location:0,length:text.utf16.count)
         layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange:range)
         layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange:range)
-        let palette = paletteController.colors
-        if appliedPalette != palette {
+        let dark = view.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+        let palette = paletteController.lpexColors(dark:dark)
+        let solarized = paletteController.solarized
+        var inks = palette ?? (solarized ? solarizedPalette : epmPalette)
+        if appliedPalette != palette || appliedDark != dark || appliedSolarized != solarized {
             if (appliedPalette == nil) != (palette == nil) { name = nil }
             appliedPalette = palette
-            view.backgroundColor = palette?[15] ?? .textBackgroundColor
-            view.textColor = palette?[0] ?? .textColor
-            view.insertionPointColor = palette?[0] ?? .textColor
+            appliedDark = dark
+            appliedSolarized = solarized
+            if solarized {
+                view.backgroundColor = inks[dark ? 0 : 15]
+                view.textColor = paletteColor(dark ? 0x839496 : 0x657b83)
+            } else {
+                view.backgroundColor = palette?[15] ?? (dark ? paletteColor(0x1e1e1e) : .textBackgroundColor)
+                view.textColor = palette?[0] ?? .textColor
+            }
+            view.insertionPointColor = view.textColor ?? .textColor
             view.enclosingScrollView?.backgroundColor = view.backgroundColor
         }
         layout.removeTemporaryAttribute(.underlineStyle, forCharacterRange:range)
@@ -202,26 +238,31 @@ private final class Syntax {
             name = filename
         }
         guard let definitions else { return }
+        let backgrounds = inks
+        if solarized {
+            inks[dark ? 0 : 15] = view.textColor ?? .textColor
+            if dark { inks[7] = paletteColor(0x93a1a1) }
+        }
         var count = 0
         let spans = text.withCString { keywords_scan(definitions,$0,text.utf8.count,1,&count) }
         if state == 2 { parsed = true }
-        let dark = view.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
         for span in UnsafeBufferPointer(start:spans,count:count) {
             let r = NSRange(location:span.start,length:span.length)
             if span.bg == LPEX_UNDERLINE {
                 layout.addTemporaryAttribute(.underlineStyle,value:NSUnderlineStyle.single.rawValue,forCharacterRange:r)
             }
             if span.bg >= 0 {
-                layout.addTemporaryAttribute(.backgroundColor,value:(palette ?? epmPalette)[Int(span.bg)],forCharacterRange:r)
+                layout.addTemporaryAttribute(.backgroundColor,value:backgrounds[Int(span.bg)],forCharacterRange:r)
             }
             if span.fg >= 0 {
                 let index = Int(span.fg)
                 var ink = index
-                if palette == nil && span.bg < 0 {
+                if palette == nil && !solarized && span.bg < 0 {
                     if dark && index < 7 { ink += 8 }
                     if !dark && [7,10,11,14,15].contains(index) { ink = index == 7 ? 8 : index-8 }
                 }
-                layout.addTemporaryAttribute(.foregroundColor,value:(palette ?? epmPalette)[ink],forCharacterRange:r)
+                let color = span.bg >= 0 ? backgrounds[ink] : inks[ink]
+                layout.addTemporaryAttribute(.foregroundColor,value:color,forCharacterRange:r)
             }
         }
     }
@@ -331,7 +372,7 @@ var macroMenus = MacroMenus()
 final class MenuRowPreference: NSObject {
     private let defaults: UserDefaults
     private let key = "HideOS2MenuRow"
-    let item = NSMenuItem(title:"Show OS/2 Menu Row",action:#selector(toggle(_:)),keyEquivalent:"")
+    let item = NSMenuItem(title:"Show Menu Row",action:#selector(toggle(_:)),keyEquivalent:"")
     var visible: Bool { !defaults.bool(forKey:key) }
 
     init(defaults: UserDefaults) {
@@ -378,6 +419,67 @@ final class MenuHeading: NSButton {
     func finishTracking() {
         menuOpen = false
         hovering = window.map { bounds.contains(convert($0.mouseLocationOutsideOfEventStream,from:nil)) } ?? false
+    }
+}
+
+private final class EditorFont: NSObject {
+    private let defaults: UserDefaults
+    private let key = "EditorFont"
+    private let standard = NSFont.monospacedSystemFont(ofSize:15,weight:.regular)
+    private(set) var font: NSFont
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey:key),
+           let saved = try? NSKeyedUnarchiver.unarchivedObject(ofClass:NSFont.self,from:data) {
+            font = saved
+        } else {
+            font = standard
+        }
+        super.init()
+    }
+
+    func install(in menu: NSMenu) {
+        menu.addItem(.separator())
+        for (title,action,key) in [
+            ("Font…",#selector(showPanel(_:)),"t"),
+            ("Increase Font Size",#selector(larger(_:)),"+"),
+            ("Decrease Font Size",#selector(smaller(_:)),"-"),
+            ("Reset Font",#selector(reset(_:)),"0")
+        ] {
+            menu.addItem(withTitle:title,action:action,keyEquivalent:key).target = self
+        }
+        let manager = NSFontManager.shared
+        manager.target = self
+        manager.action = #selector(selectFont(_:))
+    }
+
+    @objc private func showPanel(_ sender: Any) {
+        NSFontManager.shared.setSelectedFont(font,isMultiple:false)
+        NSFontManager.shared.orderFrontFontPanel(sender)
+    }
+
+    @objc private func selectFont(_ manager: NSFontManager) { apply(manager.convert(font)) }
+    @objc private func larger(_ sender: Any) { resize(by:1) }
+    @objc private func smaller(_ sender: Any) { resize(by:-1) }
+    @objc private func reset(_ sender: Any) { apply(standard) }
+
+    private func resize(by delta: CGFloat) {
+        apply(NSFontManager.shared.convert(font,toSize:max(1,font.pointSize + delta)))
+    }
+
+    func apply(_ newFont: NSFont) {
+        font = newFont
+        if font == standard {
+            defaults.removeObject(forKey:key)
+        } else if let data = try? NSKeyedArchiver.archivedData(withRootObject:font,requiringSecureCoding:true) {
+            defaults.set(data,forKey:key)
+        }
+        NSFontManager.shared.setSelectedFont(font,isMultiple:false)
+        for case let editor as Editor in NSDocumentController.shared.documents {
+            editor.view.font = font
+            editor.highlight()
+        }
     }
 }
 
@@ -600,7 +702,7 @@ private final class EditorScroller: NSScroller {
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticSpellingCorrectionEnabled = false
-        view.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
+        view.font = editorFont.font
         view.textContainerInset = NSSize(width: 12, height: 12)
         view.isVerticallyResizable = true
         view.isHorizontallyResizable = true
@@ -956,6 +1058,8 @@ viewMenu.addItem(menuRowPreference.item)
 viewMenu.addItem(withTitle: "Appearance", action: nil, keyEquivalent: "").submenu = appearanceController.menu
 private let paletteController = PaletteController(defaults:appearanceController.defaults)
 viewMenu.addItem(withTitle:"Syntax Palette",action:nil,keyEquivalent:"").submenu = paletteController.menu
+private let editorFont = EditorFont(defaults:appearanceController.defaults)
+editorFont.install(in:viewMenu)
 _ = menu("Macro",[("Run Macro…","runMacro:","R"),("Link E Commands…","linkE:","")])
 app.windowsMenu = menu("Window",[("Next File","nextFile:","]"),("Previous File","previousFile:","["),("Minimize","performMiniaturize:","m")])
 _ = menu("Help",[("nepm Commands","showHelp:","?")])
@@ -995,7 +1099,7 @@ if CommandLine.arguments.contains("--smoke") {
         }
     }
     checkControls()
-    let rowToggle = doc.localMenu(viewMenu).item(withTitle:"Show OS/2 Menu Row")!
+    let rowToggle = doc.localMenu(viewMenu).item(withTitle:"Show Menu Row")!
     let originalHeight = doc.view.enclosingScrollView!.bounds.height
     precondition(NSApp.sendAction(rowToggle.action!,to:rowToggle.target,from:rowToggle))
     window.contentView!.layoutSubtreeIfNeeded()
@@ -1091,6 +1195,7 @@ if CommandLine.arguments.contains("--smoke") {
     }
     appearanceController.selectMode(choices.items[0])
     precondition(app.appearance == nil)
+    appearanceController.selectMode(choices.items[1])
     let paletteMenu = local.item(withTitle:"Syntax Palette")!.submenu!
     func choosePalette(_ index: Int) {
         let item = paletteMenu.items[index]
@@ -1102,10 +1207,66 @@ if CommandLine.arguments.contains("--smoke") {
         return doc.view.layoutManager?.temporaryAttribute(.foregroundColor,atCharacterIndex:index,effectiveRange:nil) as? NSColor
     }
     let previous = doc.view.string
+    let savedSelection = doc.view.selectedRange()
+    let edited = doc.isDocumentEdited
+    let originalInk = ink("say")
+    local.performActionForItem(at:local.indexOfItem(withTitle:"Font…"))
+    let panel = NSFontPanel.shared
+    precondition(panel.isVisible)
+    panel.orderOut(nil)
+    let proportional = NSFont(name:"Helvetica",size:18)!
+    editorFont.apply(proportional)
+    let second = try NSDocumentController.shared.openUntitledDocumentAndDisplay(false) as! Editor
+    second.makeWindowControllers()
+    precondition(second.view.font == proportional)
+    precondition(doc.view.font == proportional && !proportional.isFixedPitch)
+    precondition(EditorFont(defaults:appearanceController.defaults).font == proportional)
+    for (title,size) in [("Increase Font Size",19),("Decrease Font Size",18),("Reset Font",15)] {
+        local.performActionForItem(at:local.indexOfItem(withTitle:title))
+        precondition(doc.view.font?.pointSize == CGFloat(size))
+        precondition(second.view.font == doc.view.font)
+        precondition(doc.view.string == previous && doc.view.selectedRange() == savedSelection)
+        precondition(doc.isDocumentEdited == edited && ink("say") == originalInk)
+    }
+    precondition(doc.view.font == NSFont.monospacedSystemFont(ofSize:15,weight:.regular))
+    second.close()
+    func paneBrightness() -> CGFloat {
+        window.displayIfNeeded()
+        let rect = NSRect(x:2,y:2,width:4,height:4)
+        let image = doc.view.bitmapImageRepForCachingDisplay(in:rect)!
+        doc.view.cacheDisplay(in:rect,to:image)
+        return image.colorAt(x:1,y:1)!.usingColorSpace(.sRGB)!.brightnessComponent
+    }
     try doc.read(from:Data("start: say 'Hello' 42 myVar 'FF'x /* note */".utf8),ofType:"Text")
+    for index in paletteMenu.items.indices {
+        choosePalette(index)
+        let light = doc.view.backgroundColor
+        precondition(paneBrightness() > 0.8)
+        let solarized = paletteMenu.items[index].title == "Solarized"
+        if solarized { precondition(light == paletteColor(0xfdf6e3)) }
+        choices.performActionForItem(at:2)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow:0.05))
+        let canvas = doc.view.backgroundColor
+        precondition(paneBrightness() < 0.7)
+        precondition(canvas.usingColorSpace(.sRGB)!.brightnessComponent < 0.7)
+        precondition(doc.view.enclosingScrollView?.backgroundColor == canvas)
+        precondition(doc.view.insertionPointColor != canvas && ink("say") != canvas)
+        if solarized {
+            precondition(canvas == paletteColor(0x002b36) && ink("say") == solarizedPalette[12])
+        }
+        doc.toggleColours(doc)
+        precondition(doc.view.backgroundColor == canvas && ink("say") == nil)
+        doc.toggleColours(doc)
+        choices.performActionForItem(at:1)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow:0.05))
+        precondition(doc.view.backgroundColor == light)
+        precondition(paneBrightness() > 0.8)
+    }
     for (i,pair) in lpexPalettes.enumerated() {
         choosePalette(i+1)
         let palette = pair.1
+        appearanceController.selectMode(choices.items[palette[15].brightnessComponent > 0.8 ? 1 : 2])
+        RunLoop.current.run(until: Date(timeIntervalSinceNow:0.05))
         precondition(doc.view.backgroundColor == palette[15] && doc.view.insertionPointColor == palette[0])
         precondition(ink("say") == palette[9] && ink("Hello") == palette[0])
         precondition(ink("42") == palette[4] && ink("myVar") == palette[1])
@@ -1113,6 +1274,7 @@ if CommandLine.arguments.contains("--smoke") {
         precondition(doc.view.layoutManager?.temporaryAttribute(.underlineStyle,atCharacterIndex:0,effectiveRange:nil) != nil)
         precondition(PaletteController(defaults:appearanceController.defaults).colors == palette)
     }
+    appearanceController.selectMode(choices.items[1])
     choosePalette(0)
     precondition(doc.view.backgroundColor == NSColor.textBackgroundColor)
     precondition(doc.view.layoutManager?.temporaryAttribute(.underlineStyle,atCharacterIndex:0,effectiveRange:nil) == nil)
@@ -1188,7 +1350,7 @@ if CommandLine.arguments.contains("--smoke") {
             RunLoop.current.run(until:Date().addingTimeInterval(0.05))
         }
         precondition(doc.status.stringValue.hasSuffix("DSLSH"))
-        precondition(ink("42") == lpexPalettes[3].1[4])
+        precondition(ink("42") == paletteController.lpexColors(dark:false)?[4])
         appearanceController.defaults.removePersistentDomain(forName: smokeSuite)
         print("DSLSH document test passed")
     }
