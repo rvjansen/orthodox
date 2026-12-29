@@ -15,5 +15,15 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.240923002" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.22621.3233" />
     <Content Include="../build/nepm.rxbin" Link="nepm.rxbin" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../build/nepm.rxbin')" />
+    <Content Include="../build/xhost.rxbin" Link="xhost.rxbin" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../build/xhost.rxbin')" />
+    <Content Include="../build/nepm-helper.exe" Link="nepm-helper.exe" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../build/nepm-helper.exe')" />
+    <Content Include="../build/nxhost.exe" Link="nxhost.exe" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../build/nxhost.exe')" />
+    <Content Include="../build/nepm_syntax.dll" Link="nepm_syntax.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../build/nepm_syntax.dll')" />
+    <Content Include="../keywords/**/*" Link="keywords/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../macros/**/*" Link="macros/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../xmacros/**/*" Link="xmacros/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../nepm.pro" Link="nepm.pro" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../gui/commands.txt" Link="gui/commands.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../gui/palettes.json" Link="gui/palettes.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -130,3 +130,9 @@ build/nxhost: src/terminal/nxhost.c src/terminal/nxwire.h tools/build-nxnative.s
 $(app)/MacOS/nxhost: build/nxhost
 	mkdir -p $(app)/MacOS
 	install -m 755 $< $@
+
+.PHONY: nepm-helper
+nepm-helper: build/nepm-helper build/nxhost build/xhost.rxbin build/nepm.rxbin
+build/nepm-helper: gui/main.swift XHost.swift EPM.swift
+	mkdir -p build
+	swiftc -DNEPM_HELPER gui/main.swift XHost.swift EPM.swift -o $@

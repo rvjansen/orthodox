@@ -1,3 +1,4 @@
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -11,13 +12,19 @@ namespace Nepm;
 public partial class App : Application
 {
     public App() => InitializeComponent();
-    protected override void OnLaunched(LaunchActivatedEventArgs args) => new Editor().Activate();
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        var editor = new Editor();
+        editor.Activate();
+        if (Environment.GetCommandLineArgs().Contains("--smoke"))
+            editor.DispatcherQueue.TryEnqueue(async () => await editor.Smoke());
+    }
 }
 
-sealed class Editor : Window
+sealed partial class Editor : Window
 {
     static readonly List<Editor> windows = new();
-    readonly TextBox text = new()
+    readonly RichEditBox text = new()
     {
         AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap,
         FontFamily = new FontFamily("Consolas"), FontSize = 15,
@@ -47,10 +54,10 @@ sealed class Editor : Window
         if (file != null)
         {
             newline = source.Contains("\r\n") ? "\r\n" : source.Contains('\r') ? "\r" : "\n";
-            text.Text = source.Replace("\r\n", "\r").Replace('\n', '\r');
+            text.TextDocument.SetText(TextSetOptions.None, source.Replace("\r\n", "\r").Replace('\n', '\r'));
         }
         windows.Add(this);
-        Closed += (_, _) => windows.Remove(this);
+        Closed += (_, _) => { Release(); windows.Remove(this); };
         var grid = new Grid { Padding = new Thickness(6), RowSpacing = 5 };
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
         void Add(string label, Func<Task> action)
@@ -64,7 +71,11 @@ sealed class Editor : Window
         Add("Save", () => Save(path));
         Add("Save As", () => Save(null));
         Add("Command", () => { command.Focus(FocusState.Programmatic); return Task.CompletedTask; });
-        foreach (FrameworkElement child in new FrameworkElement[] { bar, text, command, status })
+        Controls(menuRow, grid);
+        var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
+        footer.Children.Add(mode);
+        footer.Children.Add(status);
+        foreach (FrameworkElement child in new FrameworkElement[] { menuRow, bar, text, command, footer })
         {
             Grid.SetRow(child, grid.RowDefinitions.Count);
             grid.RowDefinitions.Add(new RowDefinition { Height = child == text ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
@@ -72,15 +83,37 @@ sealed class Editor : Window
         }
         Content = grid;
         UpdateTitle();
-        text.BeforeTextChanging += (_, args) =>
+        lastText = Plain();
+        timer.Tick += (_, _) => Highlight();
+        grid.ActualThemeChanged += (_, _) => Style();
+        Style();
+        text.TextChanged += (_, _) =>
         {
-            if (args.NewText != text.Text) { dirty = true; UpdateTitle(); }
+            string value = Plain();
+            if (value == lastText) return;
+            lastText = value;
+            dirty = true;
+            UpdateTitle();
+            timer.Stop();
+            timer.Start();
+        };
+        text.SelectionChanged += (_, _) =>
+        {
+            if (busy) return;
+            int pos = Math.Min(text.TextDocument.Selection.StartPosition, lastText.Length);
+            int line = 1, col = 1;
+            for (int i = 0; i < pos; i++)
+            {
+                if (lastText[i] == '\r') { line++; col = 1; }
+                else col++;
+            }
+            status.Text = $"Line {line}    Column {col}";
         };
         command.KeyDown += async (_, args) =>
         {
             if (args.Key != VirtualKey.Enter) return;
             args.Handled = true;
-            await Run(Execute);
+            await Run(() => Execute(command.Text));
         };
         AppWindow.Closing += (_, args) =>
         {
@@ -129,25 +162,44 @@ sealed class Editor : Window
         string temp = Path.Combine(Path.GetDirectoryName(target)!, Path.GetRandomFileName());
         try
         {
-            File.WriteAllText(temp, text.Text.Replace("\r\n", "\r").Replace('\n', '\r').Replace("\r", newline), new UTF8Encoding(bom, true));
+            File.WriteAllText(temp, Plain().Replace("\r\n", "\r").Replace('\n', '\r').Replace("\r", newline), new UTF8Encoding(bom, true));
             if (File.Exists(target)) File.Replace(temp, target, null);
             else File.Move(temp, target);
         }
         finally { File.Delete(temp); }
         path = target;
+        Reload();
         dirty = false;
         UpdateTitle();
         status.Text = "Saved " + target;
         return true;
     }
 
-    async Task Execute()
+    async Task Execute(string request)
     {
+        request = request.Trim();
+        if (request.Length == 0) return;
+        history.Add(request);
+        index = history.Count;
+        command.Text = "";
+        text.Focus(FocusState.Programmatic);
+        var tokens = request.Split(' ', 2);
+        if (linked.ContainsKey(tokens[0])) { await Macro("linked", request); return; }
+        if (tokens[0].Equals("menu", StringComparison.OrdinalIgnoreCase))
+        {
+            Change(preferences with { Menus = !preferences.Menus });
+            return;
+        }
+        if (tokens[0].Equals("syntax", StringComparison.OrdinalIgnoreCase))
+        {
+            await Dispatch(request.ToLowerInvariant());
+            return;
+        }
         var info = new ProcessStartInfo("rxvm.exe")
         {
             UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8,
-            ArgumentList = { Path.Combine(AppContext.BaseDirectory, "nepm.rxbin"), "-a", command.Text }
+            ArgumentList = { Path.Combine(AppContext.BaseDirectory, "nepm.rxbin"), "-a", request }
         };
         using var vm = Process.Start(info)!;
         var output = vm.StandardOutput.ReadToEndAsync();
@@ -155,19 +207,29 @@ sealed class Editor : Window
         try { await vm.WaitForExitAsync(timer.Token); }
         catch (OperationCanceledException) { vm.Kill(); throw new TimeoutException("rxvm timed out"); }
         if (vm.ExitCode != 0) throw new InvalidOperationException("Check rxvm and nepm.rxbin");
-        command.Text = "";
-        text.Focus(FocusState.Programmatic);
-        await Dispatch((await output).TrimEnd('\r', '\n'));
+        var reply = (await output).TrimEnd('\r', '\n');
+        if (reply.StartsWith("error ") && IsMacro(tokens[0])) await Macro("macro", request);
+        else await Dispatch(reply);
     }
 
     async Task Dispatch(string reply)
     {
         var parts = reply.Split(' ', 2);
         string arg = parts.Length == 2 ? parts[1] : "";
-        string source = text.Text;
-        int pos = text.SelectionStart;
+        string source = Plain();
+        var selection = text.TextDocument.Selection;
+        int pos = selection.StartPosition;
+        int length = selection.EndPosition - pos;
         switch (parts[0])
         {
+            case "syntax":
+                enabled = arg switch
+                {
+                    "" => !enabled, "off" => false, "on" or "reload" => true,
+                    _ => throw new ArgumentException("Use syntax on, off or reload")
+                };
+                Reload();
+                break;
             case "new": new Editor().Activate(); break;
             case "open":
                 if (arg.Length == 0)
@@ -179,7 +241,7 @@ sealed class Editor : Window
                     if (item == null) return;
                     arg = item.Path;
                 }
-                OpenDocument(Path.GetFullPath(arg, Path.GetDirectoryName(path) ?? Environment.CurrentDirectory));
+                OpenDocument(Resolve(arg));
                 break;
             case "save": await Save(path); break;
             case "close":
@@ -192,10 +254,10 @@ sealed class Editor : Window
                 windows[(windows.IndexOf(this) + windows.Count + step) % windows.Count].Activate();
                 break;
             case "find" when arg.Length > 0:
-                int hit = source.IndexOf(arg, pos + text.SelectionLength, StringComparison.OrdinalIgnoreCase);
+                int hit = source.IndexOf(arg, pos + length, StringComparison.OrdinalIgnoreCase);
                 if (hit < 0) hit = source.IndexOf(arg, StringComparison.OrdinalIgnoreCase);
                 if (hit < 0) throw new ArgumentException("Text not found");
-                text.Select(hit, arg.Length);
+                Select(hit, arg.Length);
                 break;
             case "line":
                 if (!int.TryParse(arg, out int line) || line < 1) throw new ArgumentException("Enter a line number");
@@ -205,16 +267,20 @@ sealed class Editor : Window
                     offset = source.IndexOf('\r', offset) + 1;
                     if (offset == 0) throw new ArgumentException("Line outside document");
                 }
-                text.Select(offset, 0);
+                Select(offset, 0);
                 break;
             case "macro" when arg == "upper":
-                if (text.SelectionLength == 0)
+                if (length == 0)
                 {
                     int start = pos == 0 ? 0 : source.LastIndexOf('\r', pos - 1) + 1;
                     int end = source.IndexOf('\r', pos);
-                    text.Select(start, (end < 0 ? source.Length : end) - start);
+                    Select(start, (end < 0 ? source.Length : end) - start);
                 }
-                text.SelectedText = text.SelectedText.ToUpperInvariant();
+                selection.SetText(TextSetOptions.None, selection.Text.ToUpperInvariant());
+                break;
+            case "link":
+            case "macro":
+                await Macro(parts[0], arg);
                 break;
             default: throw new ArgumentException(parts[0] == "error" ? arg : "Unsupported or incomplete command");
         }

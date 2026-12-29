@@ -506,19 +506,26 @@ static KeywordSet *open_set(const char *root,const char *name,bool lpex) {
         {"HTML","HTM"},{"MK","MAK"},{"ADB","ADA"},{"ADS","ADA"},{"F95","F90"},{"PM","PL"}
     };
     vector<string> dirs;
-    if (auto home=getenv("HOME")) dirs.push_back(string(home)+"/.nepm/keywords");
+    auto home=getenv("HOME");
+#ifdef _WIN32
+    if (!home || !*home) home=getenv("USERPROFILE");
+    const char pathSeparator=';';
+#else
+    const char pathSeparator=':';
+#endif
+    if (home) dirs.push_back(string(home)+"/.nepm/keywords");
     dirs.push_back(dir+"/keywords");
     if (auto path=getenv("EPMPATH")) {
         istringstream paths(path);
         string folder;
-        while (getline(paths,folder,':')) if (!folder.empty()) dirs.push_back(folder);
+        while (getline(paths,folder,pathSeparator)) if (!folder.empty()) dirs.push_back(folder);
     }
     dirs.push_back(dir+"/orig");
     dirs.push_back(dir+"/keywords/defaults");
     if (ext.empty() || ext.find('/')!=string::npos) return nullptr;
     Profile profile;
     profile.read(dir+"/nepm.pro",ext);
-    if (auto home=getenv("HOME")) profile.read(string(home)+"/.nepm.pro",ext);
+    if (home) profile.read(string(home)+"/.nepm.pro",ext);
     if (profile.backend=="OFF") return nullptr;
     if (lpex) {
         profile.palette={{"COMMENT",{-1,3}},{"STRING",{-1,0}},{"NUMBER",{-1,4}},

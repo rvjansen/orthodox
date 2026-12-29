@@ -257,3 +257,68 @@ final class EBuffer {
         if !conditions.isEmpty { throw Failure("Missing endif") }
     }
 }
+
+struct MenuState: Codable {
+    struct Entry: Codable {
+        let id: Int
+        let label: String
+        let command: String
+        let separator: Bool
+    }
+    struct Group: Codable {
+        let id: Int
+        var title: String
+        var entries = [Entry]()
+    }
+    var sets: [String:[Group]] = ["default":[]]
+    var active = "default"
+
+    mutating func update(_ operations: [[String]]) throws {
+        guard !operations.isEmpty else { return }
+        var pending = self
+        for fields in operations { try pending.record(fields) }
+        self = pending
+    }
+
+    mutating func record(_ fields: [String]) throws {
+        guard fields.count >= 2, !fields[1].isEmpty else { throw Failure("Expected a menu name") }
+        let name = fields[1].lowercased()
+        if fields[0] == "showmenu" {
+            guard (2...3).contains(fields.count), sets[name] != nil else {
+                throw Failure("Unknown menu set: " + name)
+            }
+            active = name
+            return
+        }
+        guard fields.count >= 4, let id = Int(fields[2]), id > 0 else {
+            throw Failure("Expected a positive submenu ID")
+        }
+        var groups = sets[name] ?? []
+        let index = groups.firstIndex { $0.id == id }
+        switch fields[0] {
+        case "buildsubmenu":
+            let title = fields[3].replacingOccurrences(of:"~",with:"").trimmingCharacters(in:.whitespaces)
+            guard fields.count <= 7, !title.isEmpty, title.lowercased() != "nepm" else {
+                throw Failure("Invalid submenu title or arguments")
+            }
+            if let index { groups[index].title = title }
+            else { groups.append(Group(id:id,title:title)) }
+        case "buildmenuitem":
+            guard let index, (6...8).contains(fields.count), let itemID = Int(fields[3]), itemID > 0 else {
+                throw Failure("Define the submenu first and supply an item ID, label and command")
+            }
+            let separator = fields.count > 6 && fields[6] == "4"
+            let label = fields[4].replacingOccurrences(of:"~",with:"")
+            guard separator || (!label.isEmpty && !fields[5].trimmingCharacters(in:.whitespaces).isEmpty) else {
+                throw Failure("Expected a menu label and command")
+            }
+            let entry = Entry(id:itemID,label:label,command:fields[5],separator:separator)
+            if let i = groups[index].entries.firstIndex(where: { $0.id == itemID }) {
+                groups[index].entries[i] = entry
+            } else { groups[index].entries.append(entry) }
+        default: throw Failure("Unknown menu operation")
+        }
+        sets[name] = groups
+    }
+
+}

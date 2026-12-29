@@ -1,13 +1,24 @@
 """GTK 4.10+ host for the nepm command processor."""
 from pathlib import Path
+import json
 import subprocess
 import sys
 
 import gi
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gio, GLib, Gtk
+from gi.repository import Gio, GLib, Gtk, Gdk, Pango
+from syntax import ROOT, PALETTES, Scanner
+import macros
 
-PROGRAM = Path(__file__).resolve().parents[1] / "build/nepm.rxbin"
+PROGRAM = ROOT / "build/nepm.rxbin"
+config = Path(GLib.get_user_config_dir()) / "nepm/view.json"
+settings = dict(palette="EPM", appearance="System", font="Monospace 15", menus=True)
+try:
+    saved = json.loads(config.read_text())
+    if isinstance(saved, dict) and saved.get("palette") in PALETTES and isinstance(saved.get("font"), str):
+        settings.update(saved)
+except (OSError, ValueError):
+    pass
 
 
 class Editor(Gtk.ApplicationWindow):
@@ -32,10 +43,33 @@ class Editor(Gtk.ApplicationWindow):
             button = Gtk.Button(label=label)
             button.connect("clicked", lambda _, fn=action: fn())
             bar.append(button)
+        self.standard_menus = {}
+        self.row = Gtk.Box(spacing=4)
+        self.menu(self.row, "View", [("Show/hide menu row", "menu")] + [("Toggle syntax", "syntax"), ("Reload profile", "syntax reload"),
+                                ("Font…", self.font), ("Reset font", lambda: self.preference("font", "Monospace 15"))] +
+                  [(name, lambda n=name: self.preference("appearance", n)) for name in ("System", "Light", "Dark")])
+        self.menu(self.row, "Palette", [(name, lambda n=name: self.preference("palette", n)) for name in PALETTES])
+        self.menu(self.row, "Macro", [("Run…", self.pick_macro), ("Link E…", lambda: self.pick_macro(True)), ("Uppercase", "upper")])
+        self.menu(self.row, "Edit", [("Undo", self.buffer.undo), ("Redo", self.buffer.redo),
+                  ("Cut", lambda: self.view.emit("cut-clipboard")), ("Copy", lambda: self.view.emit("copy-clipboard")),
+                  ("Paste", lambda: self.view.emit("paste-clipboard")), ("Find", self.find)])
+        self.extra = Gtk.Box(spacing=4)
+        self.render_menus()
+        self.menu(self.row, "Navigate", [("Go to line", lambda: self.find("g ")),
+                                         ("Previous", lambda: self.dispatch("prev")),
+                                         ("Next", lambda: self.dispatch("next"))])
+        self.menu(self.row, "Help", [("Commands", self.help)])
+        self.row.append(self.extra)
+        layout.append(self.row)
         layout.append(bar)
         layout.append(Gtk.ScrolledWindow(child=self.view, vexpand=True))
         layout.append(self.command)
-        layout.append(self.status)
+        footer = Gtk.Box(spacing=12)
+        self.mode = Gtk.Label()
+        self.status.set_hexpand(True)
+        footer.append(self.status)
+        footer.append(self.mode)
+        layout.append(footer)
         self.set_child(layout)
         if path:
             self.buffer.set_text(content)
@@ -44,8 +78,193 @@ class Editor(Gtk.ApplicationWindow):
         self.buffer.connect("mark-set", self.position)
         self.connect("close-request", self.confirm_close)
         self.title_changed(self.buffer)
+        self.history, self.index = [], 0
+        self.timer, self.tags, self.scanner = None, {}, Scanner()
+        self.busy, self.enabled = False, True
+        self.view.add_css_class("nepm")
+        self.provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(self.get_display(), self.provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.style()
+        self.buffer.connect("changed", self.schedule)
+        self.connect("unrealize", self.cleanup)
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.key)
+        self.add_controller(keys)
         self.present()
         self.view.grab_focus()
+
+    def render_menus(self):
+        while self.extra.get_first_child():
+            self.extra.remove(self.extra.get_first_child())
+        for popup, last in self.standard_menus.values():
+            while last.get_next_sibling():
+                popup.get_child().remove(last.get_next_sibling())
+        if macros.menus:
+            for group in macros.menus["sets"][macros.menus["active"]]:
+                items = [(item["label"], item["command"]) if not item["separator"] else None
+                         for item in group["entries"]]
+                title = group["title"]
+                existing = self.standard_menus.get(title.lower())
+                if existing:
+                    self.append_items(existing[0], items)
+                else:
+                    self.menu(self.extra, title, items)
+
+    def menu(self, bar, title, commands):
+        popup = Gtk.Popover()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        popup.set_child(box)
+        self.append_items(popup, commands)
+        if bar is self.row:
+            self.standard_menus[title.lower()] = (popup, box.get_last_child())
+        bar.append(Gtk.MenuButton(label=title, popover=popup))
+
+    def append_items(self, popup, commands):
+        box = popup.get_child()
+        for item in commands:
+            if not item:
+                box.append(Gtk.Separator())
+                continue
+            label, action = item
+            button = Gtk.Button(label=label, has_frame=False)
+
+            def clicked(_, action=action):
+                popup.popdown()
+                if callable(action):
+                    action()
+                else:
+                    self.command.set_text(action)
+                    self.execute(self.command)
+            button.connect("clicked", clicked)
+            box.append(button)
+
+    def key(self, controller, key, code, modifiers):
+        if key == Gdk.KEY_Escape:
+            if self.command.get_focus_child() or self.command.has_focus():
+                self.view.grab_focus()
+            else:
+                self.command.grab_focus()
+                self.command.select_region(0, -1)
+            return True
+        if key in (Gdk.KEY_Up, Gdk.KEY_Down) and self.command.get_focus_child():
+            self.index = min(len(self.history), max(0, self.index + (1 if key == Gdk.KEY_Down else -1)))
+            self.command.set_text((self.history + [""])[self.index])
+            self.command.set_position(-1)
+            return True
+        if modifiers & Gdk.ModifierType.CONTROL_MASK:
+            action = {Gdk.KEY_s: self.save, Gdk.KEY_o: self.choose, Gdk.KEY_n: self.new,
+                      Gdk.KEY_w: self.close, Gdk.KEY_f: self.find,
+                      Gdk.KEY_plus: lambda: self.zoom(1), Gdk.KEY_equal: lambda: self.zoom(1),
+                      Gdk.KEY_minus: lambda: self.zoom(-1), Gdk.KEY_0: lambda: self.preference("font", "Monospace 15")}.get(key)
+            if action:
+                action()
+                return True
+        return False
+
+    def help(self):
+        Gtk.AlertDialog(message="nepm commands", detail=(ROOT / "gui/commands.txt").read_text()).show(self)
+
+    def find(self, prefix="f "):
+        self.command.set_text(prefix)
+        self.command.grab_focus()
+        self.command.set_position(-1)
+
+    def preference(self, key, value):
+        settings[key] = value
+        try:
+            config.parent.mkdir(parents=True, exist_ok=True)
+            config.write_text(json.dumps(settings))
+        except OSError as error:
+            self.status.set_text(str(error))
+        for window in self.get_application().get_windows():
+            window.style()
+
+    def zoom(self, delta):
+        desc = Pango.FontDescription.from_string(settings["font"])
+        desc.set_size(max(6, min(96, desc.get_size() // Pango.SCALE + delta)) * Pango.SCALE)
+        self.preference("font", desc.to_string())
+
+    def font(self):
+        def picked(dialog, result):
+            try:
+                self.preference("font", dialog.choose_font_finish(result).to_string())
+            except GLib.Error:
+                pass
+        Gtk.FontDialog().choose_font(self, Pango.FontDescription.from_string(settings["font"]), None, picked)
+
+    def style(self):
+        self.row.set_visible(settings["menus"])
+        palette = settings["palette"]
+        self.colors = ["#" + c for c in PALETTES[palette]]
+        dark = settings["appearance"] == "Dark" or (settings["appearance"] == "System" and
+            Gtk.Settings.get_default().get_property("gtk-application-prefer-dark-theme"))
+        if dark != (palette in ("Black", "Indigo")):
+            def blend(color):
+                return "#" + "".join(f"{int(int(color[i:i+2],16)*.5 + (120 if dark else 0)):02x}" for i in (1,3,5))
+            self.colors = list(map(blend, self.colors))
+            self.colors[0], self.colors[15] = ("#e4e4e4", "#1e1e1e") if dark else ("#202020", "#f4f1ff")
+            if palette == "Solarized":
+                self.colors = ["#" + c for c in PALETTES[palette]]
+                self.colors[0], self.colors[15] = "#93a1a1", "#002b36"
+        desc = Pango.FontDescription.from_string(settings["font"])
+        family = json.dumps(desc.get_family() or "Monospace", ensure_ascii=False)
+        css = f".nepm, .nepm text {{ color: {self.colors[0]}; background-color: {self.colors[15]}; font-family: {family}; font-size: {desc.get_size()/Pango.SCALE}pt; }}"
+        self.provider.load_from_data(css.encode())
+        self.refresh()
+
+    def refresh(self):
+        self.scanner.reset(self.path, settings["palette"], self.enabled)
+        self.highlight()
+
+    def schedule(self, *_):
+        if self.timer:
+            GLib.source_remove(self.timer)
+        self.timer = GLib.timeout_add(100, self.rescan)
+
+    def rescan(self):
+        self.timer = None
+        self.highlight()
+        return False
+
+    def highlight(self):
+        buf = self.buffer
+        spans, mode, pending = self.scanner.scan(buf.get_text(*buf.get_bounds(), True))
+        self.mode.set_text(mode)
+        for tag in self.tags.values():
+            buf.remove_tag(tag, *buf.get_bounds())
+        for span in spans:
+            key = span.fg, span.bg
+            if key not in self.tags:
+                self.tags[key] = buf.create_tag(None)
+            tag = self.tags[key]
+            if 0 <= span.fg < 16:
+                tag.props.foreground = self.colors[span.fg]
+            if 0 <= span.bg < 16:
+                tag.props.background = self.colors[span.bg]
+            if span.bg == -2:
+                tag.props.underline = Pango.Underline.SINGLE
+            buf.apply_tag(tag, buf.get_iter_at_offset(span.start),
+                          buf.get_iter_at_offset(span.start + span.length))
+        if pending:
+            self.schedule()
+
+    def cleanup(self, *_):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = None
+        self.scanner.close()
+        Gtk.StyleContext.remove_provider_for_display(self.get_display(), self.provider)
+
+    def pick_macro(self, link=False):
+        def chosen(dialog, result):
+            try:
+                path = dialog.open_finish(result).get_path()
+                if path and not self.busy:
+                    self.dispatch("link" if link else "macro", path)
+            except GLib.Error:
+                pass
+        Gtk.FileDialog(title="Link trusted E commands" if link else "Run trusted macro").open(self, None, chosen)
 
     def title_changed(self, buf):
         self.set_title(("* " if buf.get_modified() else "") +
@@ -92,6 +311,7 @@ class Editor(Gtk.ApplicationWindow):
             self.status.set_text(str(error))
             return
         self.path = path
+        self.refresh()
         self.buffer.set_modified(False)
         self.title_changed(self.buffer)
         self.status.set_text("Saved " + str(path))
@@ -99,6 +319,9 @@ class Editor(Gtk.ApplicationWindow):
             after()
 
     def confirm_close(self, *_):
+        if self.busy:
+            self.status.set_text("Wait for the macro to finish")
+            return True
         if not self.buffer.get_modified():
             return False
         dialog = Gtk.AlertDialog(message="Save changes before closing?",
@@ -115,12 +338,28 @@ class Editor(Gtk.ApplicationWindow):
             self.save(self.destroy)
 
     def execute(self, entry):
+        request = entry.get_text().strip()
+        if self.busy or not request:
+            return
+        self.history.append(request)
+        self.index = len(self.history)
+        name, _, arg = request.partition(" ")
+        name = name.lower()
+        entry.set_text("")
+        self.view.grab_focus()
         try:
+            if name in macros.linked:
+                return macros.run(self, "linked", request)
+            if name == "menu":
+                return self.preference("menus", not settings["menus"])
+            if name == "syntax":
+                return self.dispatch(name, arg)
             reply = subprocess.check_output(
-                ["rxvm", str(PROGRAM), "-a", entry.get_text()], text=True, timeout=5)
+                ["rxvm", str(PROGRAM), "-a", request], text=True, timeout=5)
             op, _, arg = reply.rstrip("\r\n").partition(" ")
-            entry.set_text("")
-            self.view.grab_focus()
+            if op == "error" and name.isascii() and name.replace("_", "a").isalnum() and any(
+                    (ROOT / folder / (name+".x")).is_file() for folder in ("xmacros", "macros", "orig/xmacros")):
+                return macros.run(self, "macro", request)
             self.dispatch(op, arg)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             self.status.set_text(str(error))
@@ -129,8 +368,13 @@ class Editor(Gtk.ApplicationWindow):
         buf = self.buffer
         caret = buf.get_iter_at_mark(buf.get_insert())
         selection = buf.get_selection_bounds()
-        if op == "open" and arg:
-            self.new((self.path.parent if self.path else Path.cwd()) / Path(arg).expanduser())
+        if op == "syntax":
+            if arg.lower() not in ("", "off", "on", "reload"):
+                raise ValueError("Use syntax on, off or reload")
+            self.enabled = arg.lower() != "off" if arg else not self.enabled
+            self.refresh()
+        elif op == "open" and arg:
+            self.new((self.path.parent if self.path else Path.home()) / Path(arg).expanduser())
         elif op in ("new", "open", "save", "close"):
             {"new": self.new, "open": self.choose, "save": self.save,
              "close": self.close}[op]()
@@ -162,6 +406,8 @@ class Editor(Gtk.ApplicationWindow):
             buf.delete(start, end)
             buf.insert(start, value)
             buf.end_user_action()
+        elif op in ("macro", "link") and arg:
+            macros.run(self, op, arg)
         else:
             raise ValueError(arg if op == "error" else "Unsupported or incomplete command")
         if op in ("line", "find", "macro"):

@@ -70,49 +70,78 @@ The original Make targets remain available, including `make run`, `make nx2`,
 
 ## GTK4 and WinUI 3 prototypes
 
-Both hosts open one window per document. Use the toolbar to edit UTF-8
-files even without cREXX. With matching `rxc`, `rxas` and `rxvm` on PATH,
-compile the shared command processor as shown below. Enter commands in
-the bottom field and press Enter. Try `e My File.txt`, `f some text`,
-`g 12`, `upper`, `s`, `new`, `n`, `p` and `q`. Relative paths start in
-the current document's folder. Find wraps and ignores case. Upper uses
-the selection or current line and runs in the native host.
+Both ports use the same C++ keyword scanner, profiles, E interpreter and
+X2 command implementation as AppKit. Each window edits one UTF-8 document.
+Windows saves using one line ending style per file. Keep the matching
+`rxc`, `rxas` and `rxvm` on PATH. The optional Swift command-line helper
+runs external macros without AppKit. Use only trusted macros. They run
+with your account's permissions.
 
-These first versions lack syntax palettes, profiles, LINK and external
-macros. Windows normalizes mixed line endings on save. The editing guide
-below describes the macOS app.
+Press Escape to switch between the editor and command field. Use the
+arrow keys to recall commands. Try `syntax reload`, `f words`, `g 12`,
+`upper`, `s`, `n`, `p` or `q`. Type `menu` to restore a hidden menu row.
+Use View and Palette for persistent font, appearance and syntax colours.
+The personal syntax profile is `~/.nepm.pro` (on Windows, HOME or
+USERPROFILE). Set NEPMHOME to the project root to use a different
+resource tree. See [Syntax profile](#syntax-profile) below.
+
+Use Macro → Link E to load `macros/lines.e`, then type `duplicate` or
+`pre Hello`. Macro → Run accepts `.e`, `.rexx` and `.x` files. Try
+`macro xupper`, `longest`, `chooser red green blue` or `datemenu`.
+Type `resetmenu` to remove macro menus. The helper sends a snapshot to
+the macro and applies changes only after success. Linked commands and
+macro menus last for the current editor session.
 
 ### Linux graphical editor
 
-Use GTK 4.10 or later and PyGObject. From the repository on Ubuntu 24.04
-run
+Use GTK 4.10 or later, PyGObject, Swift 6 and the cREXX source and build
+trees described in [Building nx2 on Linux](#building-nx2-on-linux).
+From the repository on Ubuntu 24.04 run
 
 ```sh
-sudo apt install python3-gi gir1.2-gtk-4.0 make
-make build/nepm.rxbin
+sudo apt install python3-gi gir1.2-gtk-4.0 make cmake g++
+cmake -S gui -B build/syntax -DCMAKE_INSTALL_PREFIX="$PWD/build"
+cmake --build build/syntax --target install
+make nepm-helper
 /usr/bin/python3 linux/nepm.py
 ```
 
+For editing and commands without external macros, replace `make nepm-helper`
+with `make build/nepm.rxbin`. To enable the optional parser add
+`-DDSLSH=/path/to/DSL-Syntax-Highlighter` to the configure command.
 With `xvfb` and `xauth` installed, run
-`xvfb-run -a /usr/bin/python3 linux/smoke.py` for a headless editing check.
+`xvfb-run -a /usr/bin/python3 linux/smoke.py`. With cREXX and the
+helper built, run `python3 gui/test_helper.py` for the macro checks.
 
 ### Windows graphical editor
 
-Use x64 Windows, the .NET 8 SDK and Visual Studio 2022 with Windows SDK
-and WinUI development tools. In PowerShell from the repository run
+Use x64 Windows, .NET 8, Visual Studio 2022 with the C++ and WinUI
+workloads, CMake and Swift 6 for Windows. Put the matching cREXX bin
+directory (including the SAA DLL and library.rxbin) on PATH. From a
+Developer PowerShell in the repository, adjust the source path and run
 
 ```powershell
-New-Item -ItemType Directory -Force build
-Copy-Item nepm.rexx build
+$env:NX2_TOOLS = Split-Path (Get-Command rxvm.exe).Source
+cmake -S gui -B build/syntax -A x64 "-DCMAKE_INSTALL_PREFIX=$PWD/build" -DCREXX_SOURCE_DIR=C:/apps/crexx
+cmake --build build/syntax --config Release --target install
+swiftc -DNEPM_HELPER gui/main.swift XHost.swift EPM.swift -o build/nepm-helper.exe
+Copy-Item nepm.rexx,xhost.rexx build
 Push-Location build
 rxc nepm.rexx
 rxas nepm.rxas
+rxc xhost.rexx
+rxas xhost.rxas
 Pop-Location
 dotnet run --project windows/Nepm.csproj -p:Platform=x64
 ```
 
-The unpackaged project copies `build/nepm.rxbin` beside the executable
-when present. Rebuild after changing the command processor.
+The unpackaged project copies the scanner, available helper binaries,
+bytecode, sample macros, profile and keyword tables beside the executable.
+Rebuild after changing resources. For a build without external macros,
+omit `-DCREXX_SOURCE_DIR=...`, the Swift command and both xhost compilation
+steps. Pass `-- --smoke` to the dotnet run command to exercise the editor
+in a temporary directory. The following editing guide describes AppKit's
+menus and shortcuts.
 
 ## Editing
 

@@ -1,3 +1,7 @@
+import os
+import tempfile
+config_dir = tempfile.TemporaryDirectory()
+os.environ["XDG_CONFIG_HOME"] = config_dir.name
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from nepm import Editor, Gtk
@@ -30,3 +34,61 @@ with TemporaryDirectory() as directory:
     for editor in app.get_windows():
         editor.destroy()
 print("GTK smoke passed")
+
+from syntax import library
+assert library
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "sample.rexx"
+    path.write_text("say 'Hello' /* café */\n")
+    editor = Editor(app, path)
+    assert editor.mode.get_text() == "REXX"
+    assert editor.buffer.get_start_iter().get_tags()
+    editor.dispatch("syntax", "off")
+    assert not editor.buffer.get_start_iter().get_tags()
+    editor.dispatch("syntax", "reload")
+    assert editor.buffer.get_start_iter().get_tags()
+    editor.preference("palette", "Indigo")
+    assert editor.buffer.get_start_iter().get_tags()
+    assert not editor.buffer.get_modified()
+    editor.destroy()
+print("GTK highlighting passed")
+
+from nepm import GLib, ROOT
+import time
+
+if (ROOT / "build/nepm-helper").exists():
+    editor = Editor(app)
+    editor.buffer.set_text("a\nb")
+    editor.buffer.place_cursor(editor.buffer.get_end_iter())
+
+    def wait_macro():
+        deadline = time.monotonic() + 10
+        while editor.busy and time.monotonic() < deadline:
+            GLib.MainContext.default().iteration(False)
+            time.sleep(.005)
+        assert not editor.busy, "Timed out waiting for macro"
+
+    editor.dispatch("link", str(ROOT / "macros/lines.e"))
+    wait_macro()
+    editor.command.set_text("duplicate")
+    editor.execute(editor.command)
+    wait_macro()
+    assert editor.buffer.get_text(*editor.buffer.get_bounds(), True) == "a\nb\nb", editor.status.get_text()
+    editor.buffer.undo()
+    assert editor.buffer.get_text(*editor.buffer.get_bounds(), True) == "a\nb"
+    editor.dispatch("macro", str(ROOT / "macros/tools.e"))
+    wait_macro()
+    assert editor.extra.get_first_child()
+    _, last = editor.standard_menus["macro"]
+    assert last.get_next_sibling().get_label() == "Hide Tools"
+    if (ROOT / "build/xhost.rxbin").exists() and (ROOT / "build/nepm.rxbin").exists():
+        for request, expected in [("resetmenu", "a\nb"), ("g 2", "a\nb"), ("xupper", "a\nB"),
+                                  ("g 1", "a\nB"), ("macro " + str(ROOT / "macros/upper.rexx"), "A\nB")]:
+            editor.command.set_text(request)
+            editor.execute(editor.command)
+            wait_macro()
+            assert editor.buffer.get_text(*editor.buffer.get_bounds(), True) == expected, editor.status.get_text()
+        assert not editor.extra.get_first_child() and not last.get_next_sibling()
+        print("GTK cREXX and X2 commands passed")
+    editor.destroy()
+    print("GTK linked commands and menus passed")
