@@ -53,6 +53,22 @@ proc finish {} {
     }
     if {[lrange [wait] 2 end] ne {0 0}} {error "Editor failed"}
 }
+if {$curses} {
+    set originalPath $path
+    foreach ext {sim SIMULA} {
+        set path "$dir/example.$ext"
+        putfile "BeGiN\n  INTEGER n;\nEND;"
+        spawn build/$editor $path
+        see "\033\[91m\033\[48;5;18mBeGiN"
+        see $ready
+        command "syntax off"
+        see "Syntax colours off"
+        send -- "\021"
+        finish
+        file delete $path
+    }
+    set path $originalPath
+}
 spawn build/$editor $path
 see $ready
 send -- "alpha\rbeta${ss}A${ss}F!\023"

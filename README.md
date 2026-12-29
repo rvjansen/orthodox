@@ -118,6 +118,12 @@ Both editors read [nepm.pro](nepm.pro) and then personal overrides in
 local cREXX syntax service. Other languages use the [EPM keyword
 tables](keywords/README.md). Untitled buffers default to REXX.
 
+Both editors automatically colour **Simula 67** in `.sim` and `.simula` files.
+The [Simula table](keywords/defaults/EPMKWDS.SIM) covers keywords, types,
+standard procedures, operators and literals. The scanner recognises multiline
+`COMMENT` and `!` comments, annotations after `END`, and `&` and `&&` exponents.
+No Simula compiler is required.
+
 For example, to enable the same parser for .rexx files and change keyword
 colour, put these lines in `~/.nepm.pro`:
 

@@ -308,6 +308,11 @@ struct KeywordSet {
         return true;
     }
 
+    bool commentRule(const Rule &r) const {
+        return r.end.empty() || (r.token=="/*" && r.end=="*/") ||
+               (mode=="SIM" && r.end==";" && (r.token=="!" || r.token=="COMMENT"));
+    }
+
     // LPEX FONT indices from the OS/2 language load macros. Keep EPM table
     // matching and change only how the recognised token classes are drawn.
     bool lpex=false;
@@ -322,7 +327,7 @@ struct KeywordSet {
                 colour={-1,9};
         for (auto &bucket:delimiters)
             for (auto &rule:bucket) {
-                bool comment=rule.end.empty() || rule.token=="/*";
+                bool comment=commentRule(rule);
                 rule.colour={-1,comment ? 3 : literal};
             }
         for (auto &bucket:specials)
@@ -350,7 +355,8 @@ struct KeywordSet {
             last=b;
             offset+=count;
         };
-        bool multiline=false;
+        bool multiline=false, afterEnd=false;
+        const bool simula=mode=="SIM";
         for (size_t base=0;base<text.size();) {
             size_t newline=text.find_first_of("\r\n",base);
             auto s=text.substr(base,newline-base);
@@ -361,10 +367,56 @@ struct KeywordSet {
                 // A legacy single-byte symbol must never match inside a UTF-8 scalar.
                 if ((ch&192)==128) { ++i; continue; }
                 size_t start=i;
+                if (afterEnd) {
+                    // An END annotation stops before a separator or enclosing clause.
+                    while (i<n) {
+                        if (s[i]==';' || s[i]=='$') { afterEnd=false; break; }
+                        if (s[i]=='!' || s[i]=='%') break;
+                        if (!charset[(unsigned char)s[i]]) { ++i; continue; }
+                        size_t j=i+1;
+                        while (j<n && charset[(unsigned char)s[j]]) ++j;
+                        auto word=upper(s.substr(i,j-i));
+                        if (word=="COMMENT") break;
+                        if (word=="END" || word=="ELSE" || word=="WHEN" || word=="OTHERWISE") {
+                            afterEnd=false;
+                            break;
+                        }
+                        i=j;
+                    }
+                    if (i!=start) {
+                        if (!delimiters['!'].empty()) emit(base+start,base+i,delimiters['!'].front().colour);
+                        continue;
+                    }
+                }
+                if (simula && ((ch>='0' && ch<='9') || (ch=='.' && i+1<n && s[i+1]>='0' && s[i+1]<='9'))) {
+                    auto digits=[&] { while (i<n && s[i]>='0' && s[i]<='9') ++i; };
+                    digits();
+                    if (i<n && s[i]=='.') { ++i; digits(); }
+                    if (i<n && s[i]=='&') {
+                        size_t exponent=i++;
+                        if (i<n && s[i]=='&') ++i;
+                        if (i<n && (s[i]=='+' || s[i]=='-')) ++i;
+                        size_t first=i;
+                        digits();
+                        if (first==i) i=exponent;
+                    }
+                    emit(base+start,base+i,numbers);
+                    continue;
+                }
                 for (const Rule &r:delimiters[key]) {
                     if (!matches(s,i,r.token,r.fold) || escaped(s,i,r.escape)) continue;
                     if (r.column>0 && units(s.substr(0,i),false)+1!=size_t(r.column)) continue;
                     size_t end=i+r.token.size();
+                    if (simula && r.end==";" && commentRule(r)) {
+                        if (r.token=="COMMENT" && end<n && charset[(unsigned char)s[end]]) continue;
+                        auto finish=text.find_first_of(";$",base+end);
+                        size_t stop=finish==string_view::npos ? text.size() : finish+1;
+                        emit(base+i,stop,r.colour);
+                        base=stop;
+                        afterEnd=false;
+                        multiline=true;
+                        break;
+                    }
                     if (r.end.empty()) end=n;
                     else {
                         while (end<n && (!matches(s,end,r.end,r.fold) || escaped(s,end,r.escape))) ++end;
@@ -410,6 +462,7 @@ struct KeywordSet {
                     })) break;
                 }
                 string word(s.substr(start,i-start));
+                if (simula && upper(word)=="END") afterEnd=true;
                 Colour c;
                 auto it=exact.find(word);
                 if (it!=exact.end()) c=it->second;
@@ -448,7 +501,7 @@ static KeywordSet *open_set(const char *root,const char *name,bool lpex) {
     string ext=file.empty()?"CMD":dot==string::npos?"":file.substr(dot+1);
     if (file=="MAKEFILE" || file=="GNUMAKEFILE") ext="MAK";
     static const unordered_map<string,string> aliases={
-        {"REXX","CMD"},{"REX","CMD"},{"RX","CMD"},{"X","CMD"},{"ERX","CMD"},
+        {"SIMULA","SIM"},{"REXX","CMD"},{"REX","CMD"},{"RX","CMD"},{"X","CMD"},{"ERX","CMD"},
         {"CREXX","CMD"},{"H","C"},{"CPP","C"},{"HPP","C"},{"CC","C"},{"JAVA","JAV"},
         {"HTML","HTM"},{"MK","MAK"},{"ADB","ADA"},{"ADS","ADA"},{"F95","F90"},{"PM","PL"}
     };
@@ -486,16 +539,16 @@ static KeywordSet *open_set(const char *root,const char *name,bool lpex) {
             mode=alias->second;
         }
         if (mode=="CMD" && folder==dir+"/orig") set->load(dir+"/keywords/defaults/crexx.extra");
+        set->mode=mode=="CMD"?"REXX":mode;
         // In the supplied EPM tables, open-ended delimiters and /* ... */
         // identify comments. Keep user-supplied tables' explicit colours.
         auto comment=profile.palette.find("COMMENT");
         if (comment!=profile.palette.end() && (folder==dir+"/orig" || folder==dir+"/keywords/defaults")) {
             for (auto &bucket:set->delimiters)
                 for (auto &rule:bucket)
-                    if (rule.end.empty() || (rule.token=="/*" && rule.end=="*/"))
+                    if (set->commentRule(rule))
                         rule.colour=comment->second;
         }
-        set->mode=mode=="CMD"?"REXX":mode;
         if (!set->hasCharset)
             for (unsigned char ch:string("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789"))
                 set->charset[ch]=true;
@@ -523,7 +576,10 @@ int keywords_status(KeywordSet *set) {
 #endif
 }
 void keywords_close(KeywordSet *set) { delete set; }
-const char *keywords_mode(const KeywordSet *set) { return set ? set->mode.c_str() : "Text"; }
+const char *keywords_mode(const KeywordSet *set) {
+    if (!set) return "Text";
+    return set->mode=="SIM" ? "Simula 67" : set->mode.c_str();
+}
 const ColourSpan *keywords_scan(KeywordSet *set,const char *text,size_t bytes,int utf16,size_t *count) {
 #ifdef HAVE_DSLSH
     if (!set->service || !set->service->scan(string_view(text,bytes),utf16,set->spans))

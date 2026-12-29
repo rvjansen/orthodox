@@ -388,6 +388,21 @@ final class EditorTextView: NSTextView {
     }
 }
 
+// Keep the scrollbar gutter visible even when the entire document fits.
+private final class EditorScroller: NSScroller {
+    override class var isCompatibleWithOverlayScrollers: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if !isEnabled {
+            NSColor.labelColor.withAlphaComponent(0.10).setFill()
+            bounds.fill()
+        }
+        NSColor.separatorColor.setStroke()
+        NSBezierPath(rect:bounds.insetBy(dx:0.5,dy:0.5)).stroke()
+    }
+}
+
 @objc(Editor) class Editor: NSDocument, NSTextViewDelegate, NSTextFieldDelegate {
     let view = EditorTextView()
     let command = NSTextField()
@@ -574,7 +589,12 @@ final class EditorTextView: NSTextView {
         w.appearance = NSApp.appearance
         addWindowController(NSWindowController(window: w))
         let scroll = NSScrollView()
+        scroll.scrollerStyle = .legacy
+        scroll.autohidesScrollers = false
+        scroll.verticalScroller = EditorScroller(frame:NSRect(x:0,y:0,width:16,height:100))
+        scroll.horizontalScroller = EditorScroller(frame:NSRect(x:0,y:0,width:100,height:16))
         scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
         view.isRichText = false
         view.allowsUndo = true
         view.isAutomaticQuoteSubstitutionEnabled = false
@@ -583,9 +603,11 @@ final class EditorTextView: NSTextView {
         view.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
         view.textContainerInset = NSSize(width: 12, height: 12)
         view.isVerticallyResizable = true
+        view.isHorizontallyResizable = true
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         view.autoresizingMask = [.width]
-        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.widthTracksTextView = false
+        view.textContainer?.containerSize = view.maxSize
         view.delegate = self
         scroll.documentView = view
         command.placeholderString = "Esc   Command     e · save · find · goto · next · prev · upper · macro"
@@ -943,10 +965,28 @@ if CommandLine.arguments.contains("--smoke") {
     let doc = try NSDocumentController.shared.openUntitledDocumentAndDisplay(false) as! Editor
     try doc.read(from: Data("say 'Hello'\nexit".utf8), ofType: "Text")
     doc.makeWindowControllers()
+    doc.showWindows()
+    RunLoop.current.run(until:Date().addingTimeInterval(0.15))
     precondition(doc.menuRow.arrangedSubviews.count == 7)
     precondition(doc.tools.arrangedSubviews.compactMap { $0 as? NSButton }.count == 13)
     doc.view.window?.contentView?.layoutSubtreeIfNeeded()
     precondition(doc.view.enclosingScrollView!.bounds.height > 200)
+    let scroll = doc.view.enclosingScrollView!
+    precondition(scroll.scrollerStyle == .legacy && !scroll.autohidesScrollers)
+    let bars = [scroll.verticalScroller!,scroll.horizontalScroller!]
+    for bar in bars {
+        precondition(bar is EditorScroller && !bar.isHiddenOrHasHiddenAncestor && !bar.visibleRect.isEmpty)
+    }
+    let originalText = doc.view.string
+    doc.view.string = String(repeating:"x",count:500) + String(repeating:"\nline",count:200)
+    doc.view.layoutManager?.ensureLayout(for:doc.view.textContainer!)
+    precondition(doc.view.frame.width > scroll.contentSize.width)
+    precondition(doc.view.frame.height > scroll.contentSize.height)
+    doc.view.window!.displayIfNeeded()
+    for bar in bars {
+        precondition(bar.isEnabled && !bar.rect(for:.knob).isEmpty)
+    }
+    doc.view.string = originalText
     let window = doc.view.window!
     func checkControls() {
         for control in doc.menuRow.arrangedSubviews + doc.tools.arrangedSubviews + [doc.command, doc.status] {
@@ -1100,6 +1140,17 @@ if CommandLine.arguments.contains("--smoke") {
         RunLoop.current.run(until:Date().addingTimeInterval(0.02))
     }
     precondition(doc.view.string.hasPrefix("-- SAY 'HELLO'"))
+    for ext in ["sim","SIMULA"] {
+        doc.fileURL = URL(fileURLWithPath:"/tmp/keyword-test."+ext)
+        try doc.read(from:Data("BeGiN comment 😀\ninteger; commentCount := 1.5&&-2; ! note; OutText(\"!\"); END demo;".utf8),ofType:"Text")
+        choosePalette(1)
+        let palette = lpexPalettes[0].1
+        precondition(ink("BeGiN") == palette[9] && ink("integer") == palette[3])
+        precondition(ink("commentCount") != palette[3] && ink("&&") == palette[4])
+        precondition(ink("note") == palette[3] && ink("!\"") == palette[5])
+        precondition(ink("END") == palette[9] && ink("demo") == palette[3])
+        choosePalette(0)
+    }
     doc.fileURL = URL(fileURLWithPath:"/tmp/keyword-test.c")
     try doc.read(from:Data("😀 int n; /* one\ntwo */".utf8),ofType:"Text")
     choosePalette(1)
@@ -1145,6 +1196,10 @@ if CommandLine.arguments.contains("--smoke") {
     exit(0)
 }
 class Startup: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
     @objc func showBuildInfo(_ sender: Any) {
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: "nepm",
