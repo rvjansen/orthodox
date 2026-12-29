@@ -6,16 +6,43 @@ undo, file panels and highlighting. Each command runs in a fresh cREXX VM.
 
 ## Build
 
-Install the Xcode command line tools and put a matching set of cREXX
-`rxc`, `rxas` and `rxvm` executables in the same directory on PATH.
-Run `make run` to build and open `build/nepm.app`. The app records the local
-tool, Python and project paths. Rebuild with `make -B` after moving them.
-X2 macros require Python 3.9+ and a recent macOS cREXX build with
-`libcrexxsaa.dylib`, `library.rxbin`, `llcdynamic` and Classic host support
-beside `rxvm`.
+Install the Xcode command line tools, Ninja 1.10 or later and Python 3.9+
+with curses. Put a matching set of cREXX `rxc`, `rxas` and `rxvm` executables
+in the same directory on PATH. The optional DSLSH middleware needs CMake.
+From the project directory run
 
-Run `make test` for command and macro tests and `make smoke` for an AppKit
-document test using a standalone executable with the same property list.
+```sh
+ninja
+open build/nepm.app
+./build/nx2 nepm.rexx
+```
+
+| Ninja command | Product or check |
+| --- | --- |
+| `ninja` | Both editors and their shared runtime components |
+| `ninja nepm` | Build and ad hoc sign `build/nepm.app` |
+| `ninja nx2` | Build the terminal editor `build/nx2` without Swift |
+| `ninja test` | Run both product test suites |
+| `ninja smoke` | Run the standalone AppKit document smoke test |
+| `ninja -t clean` | Remove Ninja outputs. Local compiler and CMake caches can remain. |
+
+To use nx2 from any directory, add the build directory to your shell PATH.
+
+```sh
+export PATH="$HOME/apps/nepm/build:$PATH"
+```
+
+Both editors locate the shared resources automatically. Set `NEPMHOME` to
+the absolute project directory only if you want to override the resource
+root for `nepm.pro`, `keywords/`, `macros/`, `xmacros/` and `xhost.py`.
+File arguments still resolve from the launching directory in nx2. Keep the
+project tree and build products together. The app records the local tool,
+Python and project paths. Rebuild after moving them.
+
+X2 macros require a recent macOS cREXX build with `libcrexxsaa.dylib`,
+`library.rxbin`, `llcdynamic` and Classic host support beside `rxvm`.
+The original Make targets remain available, including `make run`, `make nx2`,
+`make test`, `make test-nx2` and `make smoke`.
 
 ## Editing
 
@@ -39,9 +66,52 @@ to the text, and the arrow keys recall previous commands.
 Paths can contain spaces without quoting. Relative paths start at the
 document directory or the home directory for untitled documents.
 
-The editor reads and writes UTF-8. Untitled buffers and files ending in
-.rexx, .rex, .rx, .cmd and .e use a basic REXX colour scheme. The highlighter
-rescans the entire buffer and does not parse nested comments.
+## Syntax profile
+
+Both editors read [nepm.pro](nepm.pro) and then personal overrides in
+`~/.nepm.pro`. The shipped profile sends only **.crexx** files to the
+local cREXX syntax service. Other languages use the [EPM keyword
+tables](keywords/README.md). Untitled buffers default to REXX.
+
+For example, to enable the same parser for .rexx files and change keyword
+colour, put these lines in `~/.nepm.pro`:
+
+```text
+syntax .rexx = DSLSH
+colour keyword = 13
+```
+
+Press Esc and enter `syntax reload` in the document to reread the profiles
+and keyword tables. Use `syntax off` or `syntax on` to toggle the current
+document. `syntax .crexx = EPM` selects the keyword table instead, and
+`syntax .crexx = OFF` disables the profile's highlighting for that extension.
+The profile recognises syntax and colour settings only. It is not a full
+XPROFILE implementation. `//` starts a comment. Names are case-insensitive.
+
+Comments default to light green (`colour comment = 10`) on the editor
+background. This setting applies to DSLSH and the supplied EPM tables.
+Custom EPM tables retain their own delimiter colours. Other DSLSH colours
+apply to all extensions using that service. Each `colour`
+entry names a token role from nepm.pro, then a foreground index and an
+optional background index. For example, `colour comment = 0 14` gives
+black on yellow. Indices use the EPM palette, with -1 for the default.
+
+### Building with DSL Syntax Highlighter
+
+Ninja and Make detect `~/apps/DSL-Syntax-Highlighter` and use CMake to build
+only its editor library under `build/`. Override the checkout path
+with `DSLSH=/path/to/DSL-Syntax-Highlighter ninja`. The parser is the
+local `rxc --syntaxhighlight` executable selected at build time. The profile
+does not run arbitrary shell commands. Use `DSLSH= ninja` for a build
+without the library.
+
+The status shows **DSLSH…** while parsing and **DSLSH** when ready. Each
+document uses a background parser process. The editors coalesce rapid edits
+and send full UTF-8 snapshots. EPM colours appear during initial startup.
+After the first parse, unchanged text keeps its colours while you type.
+If middleware or the parser is unavailable, **EPM fallback** appears. Use
+`syntax reload` to retry. Run `ninja smoke` followed by
+`build/check --smoke --dslsh` for the AppKit parser test with the default profile.
 
 ## X2 macros in both editors
 
@@ -138,8 +208,9 @@ Run `./nx2 nepm.rexx macros/upper.rexx` from Terminal. The optional file
 arguments open in a ring. For a blank document use `./nx2`. This is a
 separate X2-inspired front end built with Python 3.9+ and curses. It uses
 the same cREXX command processor and hex filter protocol as the Mac editor.
-Run `make nx2` after changing the shared cREXX sources. First launch builds
-missing bytecode automatically. No graphical session or Swift build is needed.
+Run `ninja nx2` after changing the terminal source in `src/terminal/nx2.py`
+or shared cREXX sources. The compatibility launcher `./nx2` checks the
+build before starting `build/nx2`. The shared highlighter builds with Apple clang++. No graphical session or Swift build is needed.
 
 The X2 manual in the ignored archive `orig/x2doc.zip` supplied the
 function keys and marking commands. Use Esc for command input. On a Mac

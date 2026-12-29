@@ -42,7 +42,7 @@ func run(_ program: String, _ args: [String], input: String = "") throws -> Stri
     if program == "xhost" {
         let python = try String(contentsOf:resources.appendingPathComponent("pythonpath"),encoding:.utf8)
             .trimmingCharacters(in:.newlines)
-        let root = try String(contentsOf:resources.appendingPathComponent("projectpath"),encoding:.utf8)
+        let root = projectRoot
         return try invoke(python,[root+"/xhost.py",root,bin,file.path])
     }
     return try invoke("rxvm", [file.path] + args)
@@ -83,7 +83,74 @@ func transform(_ name: String, _ source: String) throws -> String {
     return text
 }
 
-let tokens = try! NSRegularExpression(pattern: #"(?i)(/\*[\s\S]*?(?:\*/|$)|--[^\r\n]*)|('(?:''|[^'\r\n])*'|"(?:""|[^"\r\n])*")|\b(say|parse|arg|var|options|levelb|import|do|end|if|then|else|when|otherwise|select|call|return|exit|procedure|expose|signal|leave|iterate|to|by|for|while|until|forever|pull|push|queue|address|numeric|trace|interpret|drop|use|class|method|loop)\b|\b(\d+(?:\.\d+)?)\b"#)
+// OS/2's 16 logical colours. Adapt dark ink on the default dark canvas.
+private let epmPalette: [NSColor] = [
+    0x000000, 0x000080, 0x008000, 0x008080, 0x800000, 0x800080, 0x805000, 0xc0c0c0,
+    0x808080, 0x4070ff, 0x50e050, 0x40e0e0, 0xff5050, 0xef50ef, 0xffff00, 0xffffff
+].map { rgb in
+    NSColor(srgbRed:CGFloat(rgb >> 16)/255, green:CGFloat((rgb >> 8) & 255)/255,
+            blue:CGFloat(rgb & 255)/255, alpha:1)
+}
+private let projectRoot: String = {
+    if let home = ProcessInfo.processInfo.environment["NEPMHOME"], !home.isEmpty {
+        return URL(fileURLWithPath:(home as NSString).expandingTildeInPath).standardizedFileURL.path
+    }
+    return (try? String(contentsOf:resources.appendingPathComponent("projectpath"),
+                        encoding:.utf8)) ?? FileManager.default.currentDirectoryPath
+}()
+
+private final class Syntax {
+    var definitions: OpaquePointer?
+    var name: String?
+    var state: Int32 { keywords_status(definitions) }
+    var mode: String {
+        switch state {
+        case 1: return "DSLSH…"
+        case 2: return "DSLSH"
+        case -1: return "EPM fallback"
+        default: return String(cString:keywords_mode(definitions))
+        }
+    }
+    deinit { keywords_close(definitions) }
+
+    func apply(to view: NSTextView, filename: String, enabled: Bool) {
+        guard let layout = view.layoutManager else { return }
+        let text = view.string
+        let range = NSRange(location:0,length:text.utf16.count)
+        layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange:range)
+        layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange:range)
+        if !enabled {
+            keywords_close(definitions)
+            definitions = nil
+            name = nil
+            return
+        }
+        if name != filename {
+            keywords_close(definitions)
+            definitions = keywords_open(projectRoot,filename)
+            name = filename
+        }
+        guard let definitions else { return }
+        var count = 0
+        let spans = text.withCString { keywords_scan(definitions,$0,text.utf8.count,1,&count) }
+        let dark = view.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+        for span in UnsafeBufferPointer(start:spans,count:count) {
+            let r = NSRange(location:span.start,length:span.length)
+            if span.bg >= 0 {
+                layout.addTemporaryAttribute(.backgroundColor,value:epmPalette[Int(span.bg)],forCharacterRange:r)
+            }
+            if span.fg >= 0 {
+                let index = Int(span.fg)
+                var ink = index
+                if span.bg < 0 {
+                    if dark && index < 7 { ink += 8 }
+                    if !dark && [7,10,11,14,15].contains(index) { ink = index == 7 ? 8 : index-8 }
+                }
+                layout.addTemporaryAttribute(.foregroundColor,value:epmPalette[ink],forCharacterRange:r)
+            }
+        }
+    }
+}
 
 @objc(Editor) class Editor: NSDocument, NSTextViewDelegate, NSTextFieldDelegate {
     let view = NSTextView()
@@ -276,21 +343,30 @@ let tokens = try! NSRegularExpression(pattern: #"(?i)(/\*[\s\S]*?(?:\*/|$)|--[^\
         position()
     }
 
-    var mode: Bool {
-        guard let url = fileURL else { return true }
-        return ["x","rexx","rex","rx","cmd","e"].contains(url.pathExtension.lowercased())
+    private let syntax = Syntax()
+    override var fileURL: URL? {
+        didSet {
+            if oldValue != fileURL { highlight(); position() }
+        }
     }
-    func highlight() {
-        guard let layout = view.layoutManager else { return }
-        let range = NSRange(location: 0,length: view.string.utf16.count)
-        layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
-        guard mode && colours else { return }
-        let colors: [NSColor] = [.secondaryLabelColor,.systemGreen,.systemPurple,.systemBlue]
-        for match in tokens.matches(in: view.string,range: range) {
-            for i in 1...4 where match.range(at:i).location != NSNotFound {
-                layout.addTemporaryAttribute(.foregroundColor,value: colors[i-1],forCharacterRange: match.range)
+    private var waitingForSyntax = false
+    private func pollSyntax() {
+        guard !waitingForSyntax else { return }
+        waitingForSyntax = true
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.08) { [weak self] in
+            guard let self else { return }
+            self.waitingForSyntax = false
+            if self.syntax.state == 1 {
+                self.pollSyntax()
+            } else if self.syntax.state != 0 {
+                self.highlight()
+                self.position()
             }
         }
+    }
+    func highlight() {
+        syntax.apply(to:view,filename:fileURL?.lastPathComponent ?? "",enabled:colours)
+        if syntax.state == 1 { pollSyntax() }
     }
     func position() {
         let s = view.string as NSString
@@ -298,7 +374,7 @@ let tokens = try! NSRegularExpression(pattern: #"(?i)(/\*[\s\S]*?(?:\*/|$)|--[^\
         let prefix = s.substring(to: offset)
         let line = 1 + prefix.filter { $0.isNewline }.count
         let column = 1 + prefix.reversed().prefix { !$0.isNewline }.count
-        status.stringValue = "Ln \(line)   Col \(column)     UTF-8     \(mode && colours ? "REXX" : "Text")"
+        status.stringValue = "Ln \(line)   Col \(column)     UTF-8     \(colours ? syntax.mode : "Text")"
     }
     func textDidChange(_ notification: Notification) { highlight(); position() }
     func textViewDidChangeSelection(_ notification: Notification) { position() }
@@ -379,6 +455,18 @@ let tokens = try! NSRegularExpression(pattern: #"(?i)(/\*[\s\S]*?(?:\*/|$)|--[^\
         let tokens = request.split(separator:" ",maxSplits:1)
         if let name = tokens.first, let body = Self.linked[name.lowercased()] {
             try applyE(body, argument:tokens.count > 1 ? String(tokens[1]) : "")
+            return
+        }
+        if tokens.first?.lowercased() == "syntax" {
+            switch tokens.dropFirst().first?.lowercased() ?? "" {
+            case "": colours.toggle()
+            case "off": colours = false
+            case "on","reload": colours = true
+            default: throw Failure("Use syntax on, off or reload")
+            }
+            syntax.name = nil
+            highlight()
+            position()
             return
         }
         let reply = try run("nepm", ["-a",request])
@@ -462,7 +550,7 @@ let tokens = try! NSRegularExpression(pattern: #"(?i)(/\*[\s\S]*?(?:\*/|$)|--[^\
             }
         case "error":
             if let name = tokens.first, name.range(of:"^[A-Za-z0-9_]+$",options:.regularExpression) != nil {
-                let root = try String(contentsOf:resources.appendingPathComponent("projectpath"),encoding:.utf8)
+                let root = projectRoot
                 if ["xmacros","macros","orig/xmacros"].contains(where:{
                     FileManager.default.fileExists(atPath:root+"/"+$0+"/"+name.lowercased()+".x")
                 }) {
@@ -481,7 +569,7 @@ if CommandLine.arguments.contains("--test") {
     precondition(reply == "open My File")
     let output = try transform("upper","abc\nλ xyz")
     precondition(output == "ABC\nλ XYZ")
-    let external = try transform(FileManager.default.currentDirectoryPath + "/macros/upper.rexx","test")
+    let external = try transform(projectRoot + "/macros/upper.rexx","test")
     precondition(external == "TEST")
     let sample = try EModule("defc sample\ngetline a; replaceline upcase(substr(a,2))\ninsertline 'a;--b',.last+1\n")
     let buffer = try EBuffer("abc\r\n",offset:0,argument:"",filename:"")
@@ -544,7 +632,7 @@ if CommandLine.arguments.contains("--smoke") {
     try doc.execute("find Hello")
     precondition(doc.view.selectedRange() == NSRange(location:5,length:5))
     precondition(doc.view.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex:0, effectiveRange:nil) != nil)
-    try doc.execute("link " + FileManager.default.currentDirectoryPath + "/macros/lines.e")
+    try doc.execute("link " + projectRoot + "/macros/lines.e")
     try doc.execute("Pre -- ")
     precondition(doc.view.string == "-- say 'Hello'\nexit")
     try doc.execute("duplicate")
@@ -556,6 +644,30 @@ if CommandLine.arguments.contains("--smoke") {
         RunLoop.current.run(until:Date().addingTimeInterval(0.02))
     }
     precondition(doc.view.string.hasPrefix("-- SAY 'HELLO'"))
+    doc.fileURL = URL(fileURLWithPath:"/tmp/keyword-test.c")
+    try doc.read(from:Data("😀 int n; /* one\ntwo */".utf8),ofType:"Text")
+    let layout = doc.view.layoutManager!
+    precondition(layout.temporaryAttribute(.foregroundColor, atCharacterIndex:3, effectiveRange:nil) != nil)
+    precondition(layout.temporaryAttribute(.foregroundColor, atCharacterIndex:18, effectiveRange:nil) != nil)
+    try doc.execute("syntax off")
+    precondition(layout.temporaryAttribute(.foregroundColor, atCharacterIndex:3, effectiveRange:nil) == nil)
+    try doc.execute("syntax reload")
+    precondition(layout.temporaryAttribute(.foregroundColor, atCharacterIndex:3, effectiveRange:nil) != nil)
+    if CommandLine.arguments.contains("--dslsh") {
+        doc.fileURL = URL(fileURLWithPath:"/tmp/keyword-test.crexx")
+        try doc.read(from:Data("options levelb\r\n/* 😀 */\r\nsay 'OK'".utf8),ofType:"Text")
+        let timeout = Date().addingTimeInterval(15)
+        while !doc.status.stringValue.hasSuffix("DSLSH") && Date() < timeout {
+            RunLoop.current.run(until:Date().addingTimeInterval(0.05))
+        }
+        precondition(doc.status.stringValue.hasSuffix("DSLSH"))
+        let literal = (doc.view.string as NSString).range(of:"'OK'")
+        var actual = NSRange()
+        let colour = layout.temporaryAttribute(.foregroundColor, atCharacterIndex:literal.location,
+                                                effectiveRange:&actual)
+        precondition(colour != nil && actual == literal)
+        print("DSLSH document test passed")
+    }
     print("Document smoke test passed")
     exit(0)
 }

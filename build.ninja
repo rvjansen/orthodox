@@ -1,0 +1,82 @@
+# Build both editors with "ninja", or select "ninja nepm" or "ninja nx2".
+ninja_required_version = 1.10
+builddir = build
+app = build/nepm.app/Contents
+res = $app/Resources
+obj = build/ninja
+
+# Recheck discovery on each invocation. Unchanged settings retain their mtimes.
+build always: phony
+rule configure
+  command = python3 tools/ninja_config.py
+  description = Check cREXX and DSLSH configuration
+  restat = 1
+build $obj/config build/toolpath build/projectpath build/pythonpath: configure tools/ninja_config.py always
+
+rule native
+  command = python3 tools/ninja_config.py native
+  description = Compile shared EPM and optional DSLSH engine
+  depfile = $out.d
+  deps = gcc
+build $obj/syntax.a: native keywords.cpp keywords.h dsl.c dsl.h tools/ninja_config.py $obj/config
+
+rule dylib
+  command = /usr/bin/clang++ -dynamiclib -Wl,-force_load,$in -o $out
+  description = Link $out
+build build/keywords.dylib: dylib $obj/syntax.a
+
+rule rexx
+  command = cp $in build/$name.rexx && cd build && rxc $name.rexx && rxas $name.rxas
+  description = Compile cREXX $in
+build build/nepm.rxbin | build/nepm.rexx build/nepm.rxas: rexx nepm.rexx | build/toolpath
+  name = nepm
+build build/upper.rxbin | build/upper.rexx build/upper.rxas: rexx macros/upper.rexx | build/toolpath
+  name = upper
+build build/xhost.rxbin | build/xhost.rexx build/xhost.rxas: rexx xhost.rexx | build/toolpath
+  name = xhost
+
+rule install
+  command = cp $in $out
+  description = Copy $out
+rule executable
+  command = install -m 755 $in $out
+  description = Install $out
+build build/nx2: executable src/terminal/nx2.py || build/keywords.dylib build/nepm.rxbin build/upper.rxbin build/xhost.rxbin
+build nx2: phony build/nx2
+
+rule swift
+  command = swiftc -module-cache-path build/cache -import-objc-header keywords.h $in -lc++ $flags -o $out
+  description = Compile $out
+build $obj/nepm: swift main.swift EPM.swift $obj/syntax.a | keywords.h
+build $app/Info.plist: install Info.plist
+build $res/nepm.rxbin: install build/nepm.rxbin
+build $res/upper.rxbin: install build/upper.rxbin
+build $res/xhost.rxbin: install build/xhost.rxbin
+build $res/toolpath: install build/toolpath
+build $res/pythonpath: install build/pythonpath
+build $res/projectpath: install build/projectpath
+
+rule sign
+  command = install -m 755 $obj/nepm $app/MacOS/nepm && codesign --force --sign - build/nepm.app && codesign --verify build/nepm.app
+  description = Sign and verify nepm.app
+build $app/_CodeSignature/CodeResources | $app/MacOS/nepm: sign $obj/nepm $app/Info.plist $
+    $res/nepm.rxbin $res/upper.rxbin $res/xhost.rxbin $
+    $res/toolpath $res/pythonpath $res/projectpath
+build build/nepm.app: phony $app/_CodeSignature/CodeResources
+build nepm: phony build/nepm.app
+build all: phony nepm nx2
+default all
+
+rule check
+  command = $run
+  description = $run
+  pool = console
+build test-nx2: check nx2
+  run = python3 test_nx2.py
+build test-nepm: check nepm
+  run = $app/MacOS/nepm --test
+build test: phony test-nx2 test-nepm
+build build/check: swift main.swift EPM.swift $obj/syntax.a | keywords.h Info.plist
+  flags = -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Info.plist
+build smoke: check build/check build/toolpath build/projectpath build/pythonpath build/nepm.rxbin build/upper.rxbin build/xhost.rxbin
+  run = build/check --smoke
