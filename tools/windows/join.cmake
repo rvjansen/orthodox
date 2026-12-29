@@ -1,0 +1,5 @@
+file(WRITE nx2b.crexx "")
+foreach(input IN LISTS inputs)
+    file(READ "${input}" source)
+    file(APPEND nx2b.crexx "${source}\n")
+endforeach()

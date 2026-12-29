@@ -6,7 +6,8 @@ undo, file panels and highlighting. Each command runs in a fresh cREXX VM.
 
 ## Build
 
-For the Linux terminal editor, see [Building nx2 on Linux](#building-nx2-on-linux).
+For the terminal editor, see [Linux](#building-nx2-on-linux) or
+[Windows](#building-nx2-on-windows) build instructions.
 The graphical nepm app uses macOS AppKit.
 
 Install the Xcode command line tools, Ninja 1.10 or later and CMake. Put
@@ -391,6 +392,41 @@ Use an explicit nx2 target with Ninja because its default also builds
 the macOS application. Both curses plugins must use the same wide-character
 ncurses library. Set `DSLSH` to a matching DSL-Syntax-Highlighter checkout
 for cREXX parsing, or set `DSLSH=` for keyword-table highlighting alone.
+
+### Building nx2 on Windows
+
+The Windows x64 console port uses the WinCon backend in crxcurses' PDCursesMod.
+Both plugins link to one `nx2pdc.dll` so they share the screen and input queue.
+Use a 64-bit MinGW-w64 compiler, CMake and Ninja. Put the matching Windows
+cREXX `bin` on PATH. It must include rxvme, rxc, rxas, rxvm, rxfs, the SAA
+DLL, library.rxbin and llcdynamic.rxbin. Use a cREXX build with generated
+RXPA headers and the corresponding source checkout.
+
+From the project directory in PowerShell, adjust the two cREXX paths and run
+
+```powershell
+git clone https://github.com/rvjansen/crxcurses.git build/crxcurses-work
+git -C build/crxcurses-work checkout --detach 320290279674235fae12c0abd52e62efba903d06
+cmake -S tools/windows -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DCREXX_SOURCE_DIR=C:/apps/crexx -DCREXX_BUILD_DIR=C:/apps/crexx/build `
+  "-DCRXCURSES_SOURCE_DIR=$PWD/build/crxcurses-work"
+cmake --build build-win
+ctest --test-dir build-win --output-on-failure
+.\build-win\nx2.exe --profile eos2.pro scratch.sim
+```
+
+Keep the output directory directly under the project root. The launcher
+locates the shared keyword tables, profiles, help and X macros there.
+Use `--no-profile` to skip the personal profile. The smoke test opens a
+private console, edits a CRLF file with spaces in its name, runs `xupper`,
+saves, quits and checks the resulting bytes.
+
+By default the Windows build uses EPM keyword tables. The optional
+`-DDSLSH=C:/apps/DSL-Syntax-Highlighter` requires a matching compiler
+with `--syntaxhighlight` enabled. The Windows cREXX snapshot at
+`227f77d70dd4` lacks that switch. The editor falls back to keyword tables.
+Cross-compiling builds the native components only. Compile the two
+bytecode files with the matching Windows cREXX tools.
 
 ## nx2 — full-screen terminal editor
 

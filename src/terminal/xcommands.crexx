@@ -243,6 +243,10 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
             values[2] = getenv("NX2_OS_RELEASE")
             values[3] = "/"
             values[4] = ":"
+            if values[1] = "Windows" then do
+              values[3] = '5c'x
+              values[4] = ";"
+            end
           end
           when stem = "SCREEN" then do
             n = 2
@@ -297,7 +301,7 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
               values[14] = "UTF-8"
               values[15] = word("NEW OLD",1+exists[doc])
               values[16] = xScroll
-              baseName = substr(filename,lastpos("/",filename)+1)
+              baseName = substr(filename,pathseparator(filename)+1)
               if lastpos(".",baseName) > 1 then baseName = left(baseName,lastpos(".",baseName)-1)
               values[17] = baseName
             end

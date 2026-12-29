@@ -1,3 +1,6 @@
+#ifdef _WIN32
+#include "winsession.h"
+#else
 #include <stdarg.h>
 #include <signal.h>
 #include "nxwire.h"
@@ -73,6 +76,7 @@ static char *receive_record(void) {
     return data ? data : strdup("EMacro failed or timed out");
 }
 
+#endif
 static int resolve(char *path, const char *name) {
     const char *home = getenv("NEPMHOME");
     if (!home || !*name) return 0;
@@ -89,7 +93,11 @@ static int resolve(char *path, const char *name) {
 PROCEDURE(start_macro) {
     char path[PATH_MAX],host[PATH_MAX],binary[PATH_MAX];
     const char *bin = getenv("NX2_BIN");
+#ifdef _WIN32
+    snprintf(host,sizeof host,"%s/nxhost.exe",bin);
+#else
     snprintf(host,sizeof host,"%s/nxhost",bin);
+#endif
     snprintf(binary,sizeof binary,"%s/nxdriver.rxbin",bin);
     char *args[] = {host,binary,path,GETSTRING(ARG1),NULL};
     char *answer = !resolve(path,GETSTRING(ARG0)) ? strdup("EUnknown command or macro") :
@@ -118,8 +126,13 @@ PROCEDURE(reply_macro) {
 
 PROCEDURE(run_filter) {
     char script[PATH_MAX];
+#ifdef _WIN32
+    snprintf(script,sizeof script,"%s/nxfilter.exe",getenv("NX2_BIN"));
+    char *args[] = {script,GETSTRING(ARG0),NULL};
+#else
     snprintf(script,sizeof script,"%s/../src/terminal/nxfilter.sh",getenv("NX2_BIN"));
     char *args[] = {"/bin/sh",script,GETSTRING(ARG0),NULL};
+#endif
     char *result = NULL;
     if (launch(args)) {
         send_macro("%s\n",GETSTRING(ARG1));

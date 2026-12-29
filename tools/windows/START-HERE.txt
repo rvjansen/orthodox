@@ -1,0 +1,30 @@
+nx2 for Windows x64 - portable preview
+
+Extract the entire ZIP. Open a PowerShell window in the extracted folder.
+Start the editor with
+
+    .\bin\nx2.exe notes.txt
+
+For the EOS2 keyboard layout, use
+
+    .\bin\nx2.exe --profile eos2.pro notes.txt
+
+The default layout uses F1 for help, F4 to save, Esc for the command line
+and Ctrl+Q to quit. Use quotes around filenames containing spaces.
+
+Keep bin, src, keywords, macros, xmacros and nepm.pro together. No separate
+cREXX installation is needed for this package. The editor uses EPM keyword
+colouring. Only run macros you trust.
+
+This unsigned preview was tested under Wine, including a console edit,
+Classic X macro, save and quit. To repeat that test in a private console,
+run these commands from the extracted folder
+
+    cd bin
+    .\nx2-smoke.exe
+    $LASTEXITCODE
+
+Zero indicates success.
+
+Built with cREXX Windows x64 snapshot 227f77d70dd4 and crxcurses
+320290279674235fae12c0abd52e62efba903d06 with PDCursesMod WinCon.

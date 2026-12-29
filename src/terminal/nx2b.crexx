@@ -176,7 +176,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
       syntaxPath = path[id]
       if reload then parsed = 0
       if syntaxOn[id] = 0 then reload = -1
-      engine = nxnative..scan(root,substr(syntaxPath,lastpos("/",syntaxPath)+1),buffer,reload)
+      engine = nxnative..scan(root,substr(syntaxPath,pathseparator(syntaxPath)+1),buffer,reload)
       if engine = 2 then parsed = 1
       reload = 0
     end

@@ -1,9 +1,15 @@
 /* User settings are data. Only a key press or an explicit command runs
    a mapping. Never load a profile from the document directory implicitly. */
+pathseparator: procedure = .int
+  arg filename = .string
+  slash = lastpos("/",filename)
+  if getenv("NX2_OS_NAME") = "Windows" then slash = max(slash,lastpos('5c'x,filename))
+  return slash
+
 extension: procedure = .string
   arg filename = .string
   dot = lastpos(".",filename)
-  if dot <= lastpos("/",filename)+1 then return ""
+  if dot <= pathseparator(filename)+1 then return ""
   return upper(substr(filename,dot+1))
 
 keyname: procedure = .string

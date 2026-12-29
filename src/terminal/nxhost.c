@@ -3,6 +3,11 @@
 #include "crexxsaa.h"
 #include <unistd.h>
 #include <fcntl.h>
+#ifdef _WIN32
+#include <io.h>
+#endif
+
+static FILE *replies;
 
 static int dispatch(const crexxsaa_address_request *req,
                     crexxsaa_address_response *response, void *data) {
@@ -10,7 +15,7 @@ static int dispatch(const crexxsaa_address_request *req,
     fprintf(channel, "C%s%c", req->command, 0);
     fflush(channel);
     for (;;) {
-        char *reply = record(channel);
+        char *reply = record(replies);
         if (!reply) exit(1);
         if (*reply == 'R') {
             response->rc = atoi(reply+1);
@@ -26,6 +31,18 @@ static int dispatch(const crexxsaa_address_request *req,
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    // Reserve the binary pipes for ADDRESS X, keeping SAY out of the protocol.
+    FILE *channel = _fdopen(_dup(1),"wb");
+    replies = _fdopen(_dup(0),"rb");
+    if (!replies || !channel || !freopen("NUL","r",stdin) || !freopen("NUL","w",stdout)) return 1;
+    _setmode(_fileno(channel),_O_BINARY);
+    _setmode(_fileno(replies),_O_BINARY);
+    const char *tools = getenv("NX2_TOOLS");
+    char library[4096];
+    if (!tools || snprintf(library,sizeof library,"%s/library.rxbin",tools)>=sizeof library) return 1;
+#else
+    const char *tools = TOOLS, *library = TOOLS "/library.rxbin";
     int channel_fd = 3;
     if (argc == 5 && !strcmp(argv[4],"--stdin-socket")) {
         channel_fd = dup(STDIN_FILENO);
@@ -34,9 +51,11 @@ int main(int argc, char **argv) {
     }
     fcntl(channel_fd,F_SETFD,FD_CLOEXEC);
     FILE *channel = fdopen(channel_fd,"r+");
+    replies = channel;
+#endif
     crexxsaa_context *ctx = NULL;
     int rc = 0;
-    if (argc != 4 || !channel || crexxsaa_create(TOOLS,TOOLS "/library.rxbin",&ctx)) return 1;
+    if (argc != 4 || !channel || crexxsaa_create(tools,library,&ctx)) return 1;
     if (crexxsaa_register_address_environment(ctx,"X",dispatch,channel) ||
         crexxsaa_set_address_environment(ctx,"X") ||
         crexxsaa_run_rxbin(ctx,argv[1],2,(const char **)(argv+2),&rc))

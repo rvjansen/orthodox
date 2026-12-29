@@ -4,6 +4,45 @@
 #include "dslsyntax_common.h"
 #include "dslsyntax_editor.h"
 #include "serialization.h"
+#ifdef _WIN32
+#include "src/terminal/winpipes.h"
+struct Parser { HANDLE process, input, output; };
+
+Parser *parser_open(const char *compiler) {
+    char path[4096];
+    const char *tools=getenv("NX2_TOOLS");
+    if (!tools || snprintf(path,sizeof path,"%s/%s",tools,compiler)>=sizeof path) return NULL;
+    char *args[]={path,"--syntaxhighlight",NULL};
+    Parser *p=calloc(1,sizeof *p);
+    if (!p) return NULL;
+    p->process=pipe_child(args,&p->input,&p->output);
+    if (!p->process) { free(p); return NULL; }
+    return p;
+}
+
+void parser_interrupt(Parser *p) { TerminateProcess(p->process,1); }
+
+void parser_close(Parser *p) {
+    if (!p) return;
+    CloseHandle(p->input);
+    CloseHandle(p->output);
+    if (WaitForSingleObject(p->process,200)!=WAIT_OBJECT_0) parser_interrupt(p);
+    CloseHandle(p->process);
+    free(p);
+}
+
+static int transfer(Parser *p,char *data,size_t n,int sending) {
+    while (n) {
+        DWORD step;
+        BOOL ok=sending ? WriteFile(p->input,data,(DWORD)n,&step,NULL)
+                        : ReadFile(p->output,data,(DWORD)n,&step,NULL);
+        if (!ok || !step) return 0;
+        data+=step;
+        n-=step;
+    }
+    return 1;
+}
+#else
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -71,7 +110,8 @@ void parser_close(Parser *p) {
     free(p);
 }
 
-static int transfer(int fd,char *data,size_t n,int sending) {
+static int transfer(Parser *p,char *data,size_t n,int sending) {
+    int fd=p->fd;
     while (n) {
         ssize_t step=sending ? send(fd,data,n,MSG_NOSIGNAL) : read(fd,data,n);
         if (step<0 && errno==EINTR) continue;
@@ -81,6 +121,8 @@ static int transfer(int fd,char *data,size_t n,int sending) {
     }
     return 1;
 }
+
+#endif
 
 static const char *role(CB_NodeType t) {
     switch (t) {
@@ -107,15 +149,15 @@ int parser_scan(Parser *p,const char *text,TokenSink emit,void *context) {
     size_t size=strlen(body);
     char header[11];
     snprintf(header,sizeof header,"%08xI|",(unsigned)(size+2));
-    int ok=transfer(p->fd,header,10,1) && transfer(p->fd,body,size,1);
+    int ok=transfer(p,header,10,1) && transfer(p,body,size,1);
     free(body);
-    if (!ok || !transfer(p->fd,header,8,0)) return 0;
+    if (!ok || !transfer(p,header,8,0)) return 0;
     header[8]=0;
     char *end;
     size=strtoul(header,&end,16);
     if (*end || !size || size>64*1024*1024) return 0;
     char *reply=malloc(size+1);
-    if (!reply || !transfer(p->fd,reply,size,0)) { free(reply); return 0; }
+    if (!reply || !transfer(p,reply,size,0)) { free(reply); return 0; }
     reply[size]=0;
     CB_TokenStream *tokens=cb_deserialize_token_stream(reply);
     free(reply);

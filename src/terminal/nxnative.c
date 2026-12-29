@@ -3,6 +3,10 @@
 #ifdef __linux__
 #define _GNU_SOURCE
 #endif
+#ifdef _WIN32
+#include "winprocess.h"
+#undef MOUSE_MOVED
+#endif
 #include <wchar.h>
 #include <ncurses.h>
 #include <stdlib.h>
@@ -14,7 +18,7 @@ static KeywordSet *syntax;
 static const ColourSpan *spans;
 static size_t span_count;
 static short pairs[256];
-static int next_pair, colours;
+static int next_pair, colours, extended_colours;
 /* Translate CRLF in one pass. A lone CR is the invalid-input marker. */
 PROCEDURE(convert_eol) {
     const char *src = GETSTRING(ARG0);
@@ -46,8 +50,8 @@ static short pair_for(int bg, int fg) {
     static const int pc[] = {0,4,2,6,1,5,3,7,8,12,10,14,9,13,11,15};
     if (!colours) return 0;
     int ink = fg < 0 ? 15 : pc[fg];
-    if (COLORS >= 256 && (fg == 10 || fg == 11)) ink = fg == 10 ? 120 : 51;
-    int paper = bg < 0 ? (COLORS >= 256 ? 18 : COLOR_BLUE) : pc[bg];
+    if (extended_colours && (fg == 10 || fg == 11)) ink = fg == 10 ? 120 : 51;
+    int paper = bg < 0 ? (extended_colours ? 18 : COLOR_BLUE) : pc[bg];
     for (int i = 11; i < next_pair; ++i)
         if (pairs[i] == (bg+1)*17+fg+1) return i;
     if (next_pair >= COLOR_PAIRS || next_pair >= 256) return 1;
@@ -62,14 +66,14 @@ static int bright[11];
 static int styled;
 
 static void defaults(void) {
-    short blue = COLORS >= 256 ? 18 : COLOR_BLUE;
+    short blue = extended_colours ? 18 : COLOR_BLUE;
     init_pair(1,COLOR_WHITE,blue);
-    init_pair(2,COLOR_WHITE,COLORS >= 256 ? 244 : COLOR_BLACK);
-    init_pair(3,COLOR_WHITE,COLORS >= 256 ? 30 : COLOR_CYAN);
+    init_pair(2,COLOR_WHITE,extended_colours ? 244 : COLOR_BLACK);
+    init_pair(3,COLOR_WHITE,extended_colours ? 30 : COLOR_CYAN);
     init_pair(4,COLOR_CYAN,blue);
     init_pair(5,COLOR_YELLOW,blue);
     init_pair(6,COLOR_GREEN,blue);
-    init_pair(7,COLORS >= 256 ? 249 : COLOR_WHITE,blue);
+    init_pair(7,extended_colours ? 249 : COLOR_WHITE,blue);
     for (int i=8; i<=10 && i<COLOR_PAIRS; ++i) init_pair(i,COLOR_CYAN,blue);
     for (int i=1; i<=10; ++i) bright[i] = i != 7;
     next_pair = 11;
@@ -86,7 +90,7 @@ PROCEDURE(set_palette) {
             bkgd(COLOR_PAIR(1) | (bright[1] ? A_BOLD : 0));
             attrset(COLOR_PAIR(1) | (bright[1] ? A_BOLD : 0));
         } else if (id > 0 && id <= 10 && id < COLOR_PAIRS && fg >= 0 && fg < 16 && bg >= 0 && bg < 16) {
-            const short *map = COLORS >= 256 ? ega : pc;
+            const short *map = extended_colours ? ega : pc;
             init_pair(id,map[fg]%COLORS,map[bg]%COLORS);
             bright[id] = COLORS < 16 && fg >= 8;
             styled = 1;
@@ -98,6 +102,7 @@ PROCEDURE(set_palette) {
 PROCEDURE(setup) {
     /* Preserve LF (Ctrl-J) separately from CR through crxcurses. */
     nonl();
+#ifndef _WIN32
     define_key("\n",KEY_FIND);
     /* xterm modifiers, CSI-u and modifyOtherKeys. crxcurses exposes
        these ncurses key names even on systems without extended F keys. */
@@ -105,7 +110,13 @@ PROCEDURE(setup) {
     define_key("\033[3;5~",KEY_CANCEL);
     define_key("\033[13;5u",KEY_REDO);
     define_key("\033[27;5;13~",KEY_REDO);
+#endif
     colours = has_colors() && start_color() == OK && COLORS >= 8 && COLOR_PAIRS >= 8;
+    extended_colours = colours && COLORS >= 256;
+#ifdef _WIN32
+    /* WinCon emits raw ANSI sequences for indices above 15 on legacy hosts. */
+    extended_colours = extended_colours && getenv("WT_SESSION") != NULL;
+#endif
     if (colours) {
         defaults();
         bkgd(COLOR_PAIR(1) | A_BOLD);
@@ -144,6 +155,23 @@ PROCEDURE(line_index) {
 }
 
 /* Cursor, tabs, clipping, syntax and marks must all use the same cell map. */
+#ifdef _WIN32
+PDCEX int PDC_wcwidth(int32_t);
+static int glyph(const char **s, wchar_t *ch, int cell) {
+    unsigned char first = **s;
+    int len = first < 128 ? 1 : first < 224 ? 2 : first < 240 ? 3 : 4;
+    WCHAR units[2];
+    int n = strnlen(*s,len)==len ? MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,*s,len,units,2) : 0;
+    if (!n) { *ch=L'?'; ++*s; return 1; }
+    *s += len;
+    *ch = units[0];
+    int code = n==1 ? units[0] : 0x10000+((units[0]-0xd800)<<10)+(units[1]-0xdc00);
+    if (code=='\t') return 8-cell%8;
+    int width = PDC_wcwidth(code);
+    if (width<0) { *ch=L'.'; return 1; }
+    return width;
+}
+#else
 static int glyph(const char **s, wchar_t *ch, int cell) {
     int len = mbtowc(ch,*s,MB_CUR_MAX);
     if (len <= 0) { *ch = L'?'; len = 1; }
@@ -153,6 +181,7 @@ static int glyph(const char **s, wchar_t *ch, int cell) {
     if (width < 0) { *ch = L'.'; return 1; }
     return width;
 }
+#endif
 
 PROCEDURE(cells) {
     const char *s = GETSTRING(ARG0);

@@ -1,0 +1,8 @@
+EXPORTS
+crexxsaa_create
+crexxsaa_destroy
+crexxsaa_register_address_environment
+crexxsaa_set_address_environment
+crexxsaa_address_variable_set
+crexxsaa_run_rxbin
+crexxsaa_last_error
