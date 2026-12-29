@@ -168,3 +168,78 @@ markedit: procedure = .string expose buffer starts count row col caret lo hi fir
     mark = ""
   end
   return ""
+
+/* Source bounds are captured when switching away. Offsets in the two
+   documents must remain separate until both edits have been prepared. */
+transfer: procedure = .string expose text point buffer starts row col count caret mark anchor finish keepMark
+  arg doc = .int, moving = .int, a = .int, b = .int, leftEdge = .int, rightEdge = .int
+  text = .string[]
+  point = .int[]
+  starts = .int[]
+  row = .int
+  col = .int
+  count = .int
+  caret = .int
+  anchor = .int
+  finish = .int
+  keepMark = .int
+  offsets = .int[]
+  source = text[doc]
+  rows = indexlines(source,offsets)
+  if a < 1 | a > b | b > rows then return "Invalid source mark"
+  dest = row
+  depth = b-a+1
+  target = buffer
+  if leftEdge = 0 then do
+    chunk = substr(source,offsets[a],offsets[b+1]-offsets[a]-1)
+    if target = "" then target = chunk
+    else do
+      target = insert('0a'x || chunk,target,starts[row+1]-2)
+      dest = row+1
+    end
+    if moving then do
+      if b < rows then source = delstr(source,offsets[a],offsets[b+1]-offsets[a])
+      else source = left(source,max(0,offsets[a]-2))
+    end
+    mark = "line"
+  end
+  else do
+    span = rightEdge-leftEdge+1
+    /* Work backwards so shortening one row cannot shift the next offset. */
+    extra = max(0,row+depth-1-count)
+    target = target || copies('0a'x,extra)
+    toOffsets = .int[]
+    size = indexlines(target,toOffsets)
+    do k = depth-1 to 0 by -1
+      i = a+k
+      j = row+k
+      available = max(0,min(span,offsets[i+1]-offsets[i]-leftEdge))
+      part = ""
+      if available > 0 then do
+        at = offsets[i]+leftEdge-1
+        part = substr(source,at,available)
+        if moving then source = delstr(source,at,available)
+      end
+      lineSize = toOffsets[j+1]-toOffsets[j]-1
+      padding = max(0,col-1-lineSize)
+      target = insert(copies(" ",padding) || left(part,span),target,toOffsets[j]-1+min(col-1,lineSize))
+    end
+    mark = "block"
+  end
+  if moving & source \== text[doc] then do
+    call checkpoint doc,text[doc],point[doc]
+    text[doc] = source
+    point[doc] = min(length(source)+1,offsets[a])
+  end
+  buffer = target
+  count = indexlines(buffer,starts)
+  anchor = starts[dest]
+  finish = starts[dest+depth-1]
+  if leftEdge > 0 then do
+    anchor = anchor+col-1
+    finish = finish+col-1+rightEdge-leftEdge
+  end
+  caret = anchor
+  keepMark = 1
+  if moving then return "Moved mark"
+  return "Copied mark"

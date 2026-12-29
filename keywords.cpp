@@ -85,7 +85,7 @@ struct Profile {
 };
 
 #ifdef HAVE_DSLSH
-// DSLSH counts Unicode scalars, the terminal uses Python indices and
+// DSLSH counts Unicode scalars, the terminal uses scalar indices and
 // NSTextView uses UTF-16. Keep source offsets through newline normalisation.
 struct Snapshot {
     string input;

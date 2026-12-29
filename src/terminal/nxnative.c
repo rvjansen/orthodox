@@ -45,7 +45,7 @@ static short pair_for(int bg, int fg) {
     int ink = fg < 0 ? 15 : pc[fg];
     if (COLORS >= 256 && (fg == 10 || fg == 11)) ink = fg == 10 ? 120 : 51;
     int paper = bg < 0 ? (COLORS >= 256 ? 18 : COLOR_BLUE) : pc[bg];
-    for (int i = 8; i < next_pair; ++i)
+    for (int i = 11; i < next_pair; ++i)
         if (pairs[i] == (bg+1)*17+fg+1) return i;
     if (next_pair >= COLOR_PAIRS || next_pair >= 256) return 1;
     if (init_pair(next_pair, ink % COLORS, paper % COLORS) == ERR) return 1;
@@ -53,21 +53,58 @@ static short pair_for(int bg, int fg) {
     return next_pair++;
 }
 
+/* Profile colours use OS/2 PC indices. Keep syntax pairs separate so
+   switching profiles restores the default nx2 palette as well. */
+static int bright[11];
+static int styled;
+
+static void defaults(void) {
+    short blue = COLORS >= 256 ? 18 : COLOR_BLUE;
+    init_pair(1,COLOR_WHITE,blue);
+    init_pair(2,COLOR_WHITE,COLORS >= 256 ? 244 : COLOR_BLACK);
+    init_pair(3,COLOR_WHITE,COLORS >= 256 ? 30 : COLOR_CYAN);
+    init_pair(4,COLOR_CYAN,blue);
+    init_pair(5,COLOR_YELLOW,blue);
+    init_pair(6,COLOR_GREEN,blue);
+    init_pair(7,COLORS >= 256 ? 249 : COLOR_WHITE,blue);
+    for (int i=8; i<=10 && i<COLOR_PAIRS; ++i) init_pair(i,COLOR_CYAN,blue);
+    for (int i=1; i<=10; ++i) bright[i] = i != 7;
+    next_pair = 11;
+    styled = 0;
+}
+
+PROCEDURE(set_palette) {
+    int id = GETINT(ARG0), fg = GETINT(ARG1), bg = GETINT(ARG2);
+    static const short pc[] = {0,4,2,6,1,5,3,7,8,12,10,14,9,13,11,15};
+    static const short ega[] = {16,19,34,37,124,127,130,250,240,63,83,87,203,207,227,231};
+    if (colours) {
+        if (id == 0) defaults();
+        else if (id == -1) {
+            bkgd(COLOR_PAIR(1) | (bright[1] ? A_BOLD : 0));
+            attrset(COLOR_PAIR(1) | (bright[1] ? A_BOLD : 0));
+        } else if (id > 0 && id <= 10 && id < COLOR_PAIRS && fg >= 0 && fg < 16 && bg >= 0 && bg < 16) {
+            const short *map = COLORS >= 256 ? ega : pc;
+            init_pair(id,map[fg]%COLORS,map[bg]%COLORS);
+            bright[id] = COLORS < 16 && fg >= 8;
+            styled = 1;
+        }
+    }
+    RESETSIGNAL
+}
+
 PROCEDURE(setup) {
     /* Preserve LF (Ctrl-J) separately from CR through crxcurses. */
     nonl();
     define_key("\n",KEY_FIND);
+    /* xterm modifiers, CSI-u and modifyOtherKeys. crxcurses exposes
+       these ncurses key names even on systems without extended F keys. */
+    define_key("\033[21;3~",KEY_PREVIOUS);
+    define_key("\033[3;5~",KEY_CANCEL);
+    define_key("\033[13;5u",KEY_REDO);
+    define_key("\033[27;5;13~",KEY_REDO);
     colours = has_colors() && start_color() == OK && COLORS >= 8 && COLOR_PAIRS >= 8;
     if (colours) {
-        short blue = COLORS >= 256 ? 18 : COLOR_BLUE;
-        init_pair(1,COLOR_WHITE,blue);
-        init_pair(2,COLOR_WHITE,COLORS >= 256 ? 244 : COLOR_BLACK);
-        init_pair(3,COLOR_WHITE,COLORS >= 256 ? 30 : COLOR_CYAN);
-        init_pair(4,COLOR_CYAN,blue);
-        init_pair(5,COLOR_YELLOW,blue);
-        init_pair(6,COLOR_GREEN,blue);
-        init_pair(7,COLORS >= 256 ? 249 : COLOR_WHITE,blue);
-        next_pair = 8;
+        defaults();
         bkgd(COLOR_PAIR(1) | A_BOLD);
     }
     RESETSIGNAL
@@ -149,8 +186,8 @@ PROCEDURE(draw_line) {
         ++col;
         if (cell <= scroll) continue;
         while (low < span_count && spans[low].start+spans[low].length <= at) ++low;
-        int pair = 1, bold = 1;
-        if (marked) pair = 2;
+        int pair = 1, bold = !colours || bright[1];
+        if (marked) { pair = 2; bold = !colours || bright[2]; }
         else if (low < span_count && spans[low].start <= at) {
             ColourSpan span = spans[low];
             int fg = span.fg;
@@ -166,10 +203,10 @@ PROCEDURE(draw_line) {
         }
     }
     if (first == 0) {
-        attrset((colours ? COLOR_PAIR(2) : A_REVERSE) | A_BOLD);
+        attrset((colours ? COLOR_PAIR(2) : A_REVERSE) | (bright[2] ? A_BOLD : 0));
         for (int j = cell < scroll ? 0 : cell-scroll; j < area; ++j) addch(' ');
     }
-    attrset((colours ? COLOR_PAIR(1) : 0) | A_BOLD);
+    attrset((colours ? COLOR_PAIR(1) : 0) | (bright[1] ? A_BOLD : 0));
     RESETSIGNAL
 }
 
@@ -178,20 +215,22 @@ PROCEDURE(gutter) {
     int y = GETINT(ARG0), active = GETINT(ARG1), width = GETINT(ARG2);
     if (y >= 0 && y < LINES && width > 0 && COLS >= width) {
         mvaddstr(y,width-1,"│");
-        mvchgat(y,0,width,active ? A_BOLD : A_NORMAL,colours ? (active ? 6 : 7) : 0,NULL);
+        mvchgat(y,0,width,(styled ? bright[active ? 6 : 7] : active) ? A_BOLD : A_NORMAL,colours ? (active ? 6 : 7) : 0,NULL);
     }
     RESETSIGNAL
 }
 
 PROCEDURE(set_style) {
     int n = GETINT(ARG0);
-    if (n >= 1 && n <= 6)
-        attrset((colours ? COLOR_PAIR(n) : (n==2 || n==4 ? A_REVERSE : 0)) | A_BOLD);
+    if (n > 7 && n <= 10 && (!colours || n >= COLOR_PAIRS)) n = 4;
+    if (n >= 1 && n <= 10)
+        attrset((colours ? COLOR_PAIR(n) : (n==2 || n==4 ? A_REVERSE : 0)) | (!colours || bright[n] ? A_BOLD : 0));
     RESETSIGNAL
 }
 
 #include "nxsession.h"
 LOADFUNCS
+ADDPROC(set_palette,"nxnative.palette","b",".void","id=.int,fg=.int,bg=.int");
 ADDPROC(convert_eol,"nxnative.crlf","b",".string","text=.string,encode=.int");
 ADDPROC(gutter,"nxnative.gutter","b",".void","y=.int,active=.int,width=.int");
 ADDPROC(run_filter,"nxnative.filter","b",".string","path=.string,data=.string");

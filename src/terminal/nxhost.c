@@ -1,6 +1,8 @@
-/* Run Classic macros outside the editor VM. fd 3 is the editor socket. */
+/* Both editors start an isolated VM. Swift passes its socket on stdin. */
 #include "nxwire.h"
 #include "crexxsaa.h"
+#include <unistd.h>
+#include <fcntl.h>
 
 static int dispatch(const crexxsaa_address_request *req,
                     crexxsaa_address_response *response, void *data) {
@@ -24,7 +26,14 @@ static int dispatch(const crexxsaa_address_request *req,
 }
 
 int main(int argc, char **argv) {
-    FILE *channel = fdopen(3,"r+");
+    int channel_fd = 3;
+    if (argc == 5 && !strcmp(argv[4],"--stdin-socket")) {
+        channel_fd = dup(STDIN_FILENO);
+        if (channel_fd < 0 || !freopen("/dev/null","r",stdin)) return 1;
+        argc--;
+    }
+    fcntl(channel_fd,F_SETFD,FD_CLOEXEC);
+    FILE *channel = fdopen(channel_fd,"r+");
     crexxsaa_context *ctx = NULL;
     int rc = 0;
     if (argc != 4 || !channel || crexxsaa_create(TOOLS,TOOLS "/library.rxbin",&ctx)) return 1;

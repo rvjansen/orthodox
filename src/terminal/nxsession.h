@@ -59,7 +59,7 @@ static int resolve(char *path, const char *name) {
         if (strlcpy(path,name,PATH_MAX)<PATH_MAX && !access(path,R_OK)) return 1;
         if (strchr(name,'/')) return 0;
     }
-    const char *folders[] = {"xmacros","macros","orig/xmacros",NULL};
+    const char *folders[] = {"xmacros","macros","src/terminal/xmacros","orig/xmacros",NULL};
     for (int i=0;folders[i];i++)
         if (snprintf(path,PATH_MAX,"%s/%s/%s%s",home,folders[i],name,strstr(name,".x")?"":".x")<PATH_MAX &&
             !access(path,R_OK)) return 1;

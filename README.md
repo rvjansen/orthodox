@@ -8,10 +8,9 @@ undo, file panels and highlighting. Each command runs in a fresh cREXX VM.
 
 Install the Xcode command line tools, Ninja 1.10 or later and CMake. Put
 a matching set of cREXX `rxc`, `rxas`, `rxvm` and `rxvme` tools on PATH.
-The macOS app and the optional legacy editor need Python 3.9+. The
-standard terminal editor builds and runs without Python. Its terminal
-tests use Expect. See the [terminal build notes](#building-nx2) for the
-cREXX headers and libraries. From the project directory run
+Both editors use the cREXX headers and libraries described in the
+[terminal build notes](#building-nx2). Terminal tests use Expect.
+From the project directory run
 
 ```sh
 ninja
@@ -23,8 +22,7 @@ open -n build/nepm.app
 | --- | --- |
 | `ninja` | Both editors and their shared runtime components |
 | `ninja nepm` | Build and ad hoc sign `build/nepm.app` |
-| `ninja nx2` | Build the crxcurses terminal editor `build/nx2` without Swift or Python |
-| `ninja nx2-python` | Build the previous terminal editor as `build/nx2-python` |
+| `ninja nx2` | Build the crxcurses terminal editor `build/nx2` without Swift |
 | `ninja nx2b-console` | Build the single-file rxconsole fallback |
 | `ninja test` | Run both product test suites |
 | `ninja smoke` | Run the standalone AppKit document smoke test |
@@ -55,10 +53,10 @@ export PATH="$HOME/apps/nepm/build:$PATH"
 
 Both editors locate the shared resources automatically. Set `NEPMHOME` to
 the absolute project directory only if you want to override the resource
-root for `nepm.pro`, `keywords/`, `macros/`, `xmacros/` and `xhost.py`.
+root for `nepm.pro`, `keywords/`, `macros/` and `xmacros/`.
 File arguments still resolve from the launching directory in nx2. Keep the
-project tree and build products together. The app records the local tool,
-Python and project paths. Rebuild after moving them.
+project tree and build products together. The app records the local tool
+and project paths. Rebuild after moving them.
 
 X2 macros require a recent macOS cREXX build with `libcrexxsaa.dylib`,
 `library.rxbin`, `llcdynamic` and Classic host support beside `rxvm`.
@@ -216,9 +214,9 @@ move to a blank line, then type `sum`. You can also use `avg`, `median` or `sdev
 `markstat.x` to insert 6. Undo restores the previous text.
 
 `xhost.rexx` runs the source in the cREXX Classic runtime with X as its
-initial address environment. The macOS app and legacy editor register X through
-`xhost.py`. The standard terminal editor uses `src/terminal/nxhost.c`
-and `src/terminal/xcommands.crexx`. Both approaches use libcrexxsaa. The macro receives its argument string, command RCs
+initial address environment. Both editors use `src/terminal/nxhost.c` and libcrexxsaa.
+The editor commands live in `XHost.swift` and `src/terminal/xcommands.crexx`.
+The macro receives its argument string, command RCs
 and EXTRACT stems in its active REXX variable pool. Supported stems include
 CURLINE, CURSOR, LINE n, LINETEXT, SIZE, FILENAME, MARK, MARKTEXT and INSERT (always on).
 Editor commands include KEYIN, REPLACE, INPUT, DELETE 1, JOIN, BACKSPACE, MSG,
@@ -360,8 +358,7 @@ below describe the current nx2 implementation.
 Run `./nx2 nepm.rexx macros/upper.rexx` from Terminal. The optional file
 arguments open in a ring. For a blank document use `./nx2`.
 The launcher checks the build before starting `build/nx2`. Paths can
-include spaces and a leading `~/`. Run `ninja nx2-python` followed by
-`./build/nx2-python` to compare with the Python version.
+include spaces and a leading `~/`.
 
 The X2 manual in the ignored archive `orig/x2doc.zip` supplied the
 function keys and marking commands. Use Esc for command input. On a Mac
@@ -400,8 +397,143 @@ or type the commands. Ctrl-K retains the moving line selection.
 
 Run `upper` or `macro /path/to/filter.rexx` on a mark or the current line.
 Only run trusted macros. Paths are relative to the launch directory.
-For .x macros see the shared X2 interface above. Profiles and cross-file
-mark transfers are not yet implemented.
+For .x macros see the shared X2 interface above.
 Rectangle columns count characters, so tabs and wide glyphs may not align.
 Undo groups consecutive typing and stores up to 150 snapshots. This version
 targets modest UTF-8 files with LF or CRLF. Run `make test-nx2` for tests.
+
+### nx2 profiles and keys
+
+Try the supplied [example](nx2.pro.example) without changing your defaults.
+
+```sh
+./nx2 --profile nx2.pro.example notes.txt program.crexx
+```
+
+nx2 reads `~/.nx2.pro` on startup if present. `NX2_PROFILE` selects another
+file. `--profile path` or `/P path` overrides that choice for one session.
+Use `--no-profile` for built-in settings. These are plain text files using
+a subset of X2 profile syntax. Keep shared syntax engine and palette
+settings in `nepm.pro` and `~/.nepm.pro`.
+
+```text
+* Settings for every file
+INSERT = ON
+WRAP = ON
+SYNTAX = ON
+TABSIZE = 2
+KEY C-G = CmdText goto
+KEY A-T = macro date iso
+SYNONYM stamp = macro date
+
+EXTENSION = txt
+TABSIZE = 4
+KEY F6 = macro xupper
+```
+
+`INSERT` selects insert or overwrite mode. `WRAP` controls whether a search
+continues from the beginning of the file. `SYNTAX` controls highlighting.
+`TABSIZE` sets how many spaces Tab inserts (1–32). Existing tab characters
+still display at eight-column stops. `EXTENSION = txt` applies subsequent
+settings to .txt buffers. `EXTENSION = *` resumes global definitions.
+Extension settings take precedence over global values. Blank lines and
+lines starting with `*` or `//` are ignored.
+
+Press Esc to enter any of these commands.
+
+| Command | Effect |
+| --- | --- |
+| `profile` | Show the active profile path |
+| `profile ~/other.pro` | Load another profile |
+| `profile reload` | Reread the active file and discard session overrides |
+| `profile reset` | Restore built-in settings |
+| `key F4` | Show a command binding |
+| `key F6 = macro xupper` | Bind F6 for this session |
+| `key F6 = nop` | Disable F6 |
+| `synonym stamp = macro date` | Allow `stamp iso` to run `macro date iso` |
+| `set tabsize = 4` | Change the global Tab setting for this session |
+
+A failed reload reports the offending line and retains the previous
+settings. To persist changes, edit the profile and run `profile reload`.
+Use trusted profiles because a binding can invoke a macro. Synonyms
+expand once. Escape always opens the command line in the text area.
+
+Bindings support F1–F12, arrows, Home, End, PgUp, PgDn, Insert, Delete,
+Backspace, Tab, Enter, and terminal-delivered Ctrl and Alt letters.
+Use `C-` or `Ctrl-` and `A-` or `Alt-`. Some terminals reserve combinations
+or send Ctrl-I as Tab, Ctrl-M as Enter and Ctrl-H as Backspace.
+On macOS, enable Option as Meta to send Alt combinations.
+
+### Using the EOS2 profile in nx2
+
+Load the included [EOS2 sample](eos2.pro) from the project directory.
+
+```sh
+./nx2 --profile eos2.pro test.crexx
+```
+
+You can also enter `profile eos2.pro` after pressing Esc. Use
+`profile reset` for the standard nx2 layout. Loading the sample only affects the current nx2 session.
+
+| EOS2 key | Action |
+| --- | --- |
+| F2 | Save |
+| F4 | Save and close the current file |
+| F5 / F6 | No action |
+| F7 / F8 | Rename / prompt for EDIT |
+| F10 / Alt-F10 | Next / previous file |
+| Enter / Ctrl-Enter | Insert a line below / move to column one of the next line |
+| Ctrl-Delete | Erase from the cursor to the end of the line |
+| Alt-1 | Open the filename on the current line |
+| Alt-B / Alt-L | Extend a block / line mark |
+| PgUp / PgDn | Move a full page backward / forward |
+
+The terminal must send distinct key sequences for modified keys. If your
+terminal sends Return for Ctrl-Enter, use `cursor +1 0` or assign the
+command to another key. The corresponding commands for Ctrl-Delete and
+Alt-F10 are `eraseeol` and `previous_file`.
+
+The profile accepts inline and multiline `/* ... */` comments, named PC
+colours such as `COLOUR DATA = Light Grey on Blue`, and quoted PFLine
+legends. nx2 fits the normal legend to the terminal. Use `pfline shift`,
+`pfline ctrl`, `pfline alt` or `pfline normal` to select a legend manually.
+Terminals generally do not report changes to modifier keys alone.
+
+nx2 approximates the PC palette with available terminal colours. The
+sample's keyword reset starts buffers with plain text colours. Use
+`syntax on` to enable the shared highlighter for the current file.
+Settings for inactive X2 features such as browse mode, shadow lines
+and comment formatting are accepted without adding those features.
+
+### Transferring marks between files
+
+1. Set both ends of a line or block mark in the source.
+2. Switch files with F11 or F12, or open a destination with `e path`.
+3. Position the cursor and use `mark copy` (Alt-C) or `mark move` (Alt-M).
+
+Lines go below the current line, or into the first row of an empty file.
+A rectangle starts at the cursor. Short rows are padded and missing rows
+are created. The transferred text becomes the new mark. A move changes
+both buffers in memory. Undo, redo and save apply separately in each
+file. To reverse a move, undo in **both** files. Each keeps its own line
+endings. `mark clear` cancels a pending transfer.
+
+### Additional nx2 Classic macro support
+
+The terminal host supports `EXTRACT` for KEY, OS, SCREEN, FLSCREEN,
+FT, NAME, FILEINFO, RING, ALT, MARGINS, WRAP and MSGMODE. The returned
+file information approximates historical fields such as margins, change
+counts and autosave state. MARK.6 indicates whether a mark is in the
+current file. MARKTEXT can read a mark in a different buffer.
+
+Macros can inspect files with `NEXT_FILE` and `PREVIOUS_FILE`, returning
+to the invoking buffer before editing. The host restores the invoking
+file on exit. Search commands include `L`, `LOCATE`, `FIND REPEAT`,
+`FIND RESTORE` and `C` with nx2's literal search options. Search state
+is local to the macro. The original `remove /text/` and `markto text`
+macros work when the optional archive is installed.
+
+nx2 also searches `src/terminal/xmacros` before the private archive.
+Its `totlines` counts nonempty lines across the ring. It keeps EXTRACT
+stems at the top level because the current Classic host did not expose
+SIZE.1 inside the original macro's local procedure.

@@ -1,0 +1,20 @@
+* nx2 user profile. Try with ./nx2 --profile nx2.pro.example notes.txt
+* Copy to ~/.nx2.pro to use it automatically.
+INSERT = ON
+WRAP = ON
+SYNTAX = ON
+TABSIZE = 2
+
+* C- and A- mean Ctrl and Alt. The terminal must send the key.
+KEY C-G = CmdText goto
+KEY A-T = macro date iso
+SYNONYM stamp = macro date
+SYNONYM caps = mark upper
+
+* Settings below apply to .txt buffers only.
+EXTENSION = txt
+TABSIZE = 4
+KEY F6 = macro xupper
+
+* Return to global defaults.
+EXTENSION = *

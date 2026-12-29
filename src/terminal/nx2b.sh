@@ -24,7 +24,19 @@ if [ "${0##*/}" = nx2b-console ]; then
     rxvm "$bin/nx2b_console.rxbin" -a "$@"
     exit $?
 fi
+case "${1:-}" in
+    --profile|/P)
+        [ "$#" -ge 2 ] || { echo "Expected profile filename" >&2; exit 2; }
+        export NX2_PROFILE="$2"
+        shift 2 ;;
+    --no-profile) export NX2_PROFILE="" ; shift ;;
+    --) shift ;;
+esac
+if [ -z "${NX2_PROFILE+x}" ] && [ -f "$HOME/.nx2.pro" ]; then
+    export NX2_PROFILE="$HOME/.nx2.pro"
+fi
 printf '\033[?2004h'
+export NX2_OS_RELEASE="$(uname -r)"
 export NX2_BIN="$bin"
 export NEPMHOME="${NEPMHOME:-$(cd "$bin/.." && pwd)}"
 export ESCDELAY="${ESCDELAY:-35}"

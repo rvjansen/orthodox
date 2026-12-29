@@ -8,22 +8,17 @@ obj = build/ninja
 # Recheck discovery on each invocation. Unchanged settings retain their mtimes.
 build always: phony
 rule configure
-  command = python3 tools/ninja_config.py
+  command = sh tools/ninja_config.sh
   description = Check cREXX and DSLSH configuration
   restat = 1
-build $obj/config build/toolpath build/projectpath build/pythonpath: configure tools/ninja_config.py always
+build $obj/config build/toolpath build/projectpath: configure tools/ninja_config.sh always
 
 rule native
-  command = python3 tools/ninja_config.py native
+  command = sh tools/ninja_config.sh native
   description = Compile shared EPM and optional DSLSH engine
   depfile = $out.d
   deps = gcc
-build $obj/syntax.a: native keywords.cpp keywords.h dsl.c dsl.h tools/ninja_config.py $obj/config
-
-rule dylib
-  command = /usr/bin/clang++ -dynamiclib -Wl,-force_load,$in -o $out
-  description = Link $out
-build build/keywords.dylib: dylib $obj/syntax.a
+build $obj/syntax.a: native keywords.cpp keywords.h dsl.c dsl.h tools/ninja_config.sh $obj/config
 
 rule rexx
   command = cp $in build/$name.rexx && cd build && rxc $name.rexx && rxas $name.rxas
@@ -41,21 +36,18 @@ rule install
 rule executable
   command = install -m 755 $in $out
   description = Install $out
-build build/nx2-python: executable src/terminal/nx2.py || build/keywords.dylib build/nepm.rxbin build/upper.rxbin build/xhost.rxbin
-build nx2-python: phony build/nx2-python
 build build/nx2: executable src/terminal/nx2b.sh | build/nx2b.rxbin build/nxdriver.rxbin build/nxhost
 build nx2: phony build/nx2
 
 rule swift
   command = sh tools/compile-nepm.sh -module-cache-path build/cache -import-objc-header keywords.h $in -lc++ $flags -o $out
   description = Compile $out
-build $obj/nepm: swift main.swift EPM.swift $obj/syntax.a | tools/compile-nepm.sh keywords.h
+build $obj/nepm: swift main.swift EPM.swift XHost.swift $obj/syntax.a | tools/compile-nepm.sh keywords.h
 build $app/Info.plist: install Info.plist
 build $res/nepm.rxbin: install build/nepm.rxbin
 build $res/upper.rxbin: install build/upper.rxbin
 build $res/xhost.rxbin: install build/xhost.rxbin
 build $res/toolpath: install build/toolpath
-build $res/pythonpath: install build/pythonpath
 build $res/projectpath: install build/projectpath
 
 rule sign
@@ -63,7 +55,7 @@ rule sign
   description = Sign and verify nepm.app
 build $app/_CodeSignature/CodeResources | $app/MacOS/nepm: sign $obj/nepm $app/Info.plist $
     $res/nepm.rxbin $res/upper.rxbin $res/xhost.rxbin $
-    $res/toolpath $res/pythonpath $res/projectpath
+    $res/toolpath $res/projectpath $app/MacOS/nxhost
 build build/nepm.app: phony $app/_CodeSignature/CodeResources
 build nepm: phony build/nepm.app
 build all: phony nepm nx2
@@ -75,30 +67,28 @@ rule check
   pool = console
 build test-nx2: check nx2
   run = expect tools/test-nx2b.exp nx2
-build test-nx2-python: check nx2-python
-  run = sh tools/test-nx2-python.sh
 build test-nepm: check nepm
   run = $app/MacOS/nepm --test
 build test: phony test-nx2 test-nepm
-build build/check: swift main.swift EPM.swift $obj/syntax.a | tools/compile-nepm.sh keywords.h Info.plist
+build build/check: swift main.swift EPM.swift XHost.swift $obj/syntax.a | tools/compile-nepm.sh keywords.h Info.plist
   flags = -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Info.plist
-build smoke: check build/check build/toolpath build/projectpath build/pythonpath build/nepm.rxbin build/upper.rxbin build/xhost.rxbin
+build smoke: check build/check build/nxhost build/toolpath build/projectpath build/nepm.rxbin build/upper.rxbin build/xhost.rxbin
   run = build/check --smoke
 
-# Two Level B editors share UTF-8 file handling. No Python configuration needed.
+# Two Level B editors share UTF-8 file handling.
 rule crxcurses
   command = sh $in
   description = Build crxcurses against the active cREXX runtime
   restat = 1
 build build/curses-build/rxcurses.rxplugin: crxcurses tools/build-crxcurses.sh
 rule nxnative
-  command = make build/rxnxnative.rxplugin build/nxhost
+  command = make build/rxnxnative.rxplugin
   restat = 1
-build build/rxnxnative.rxplugin | build/nxhost: nxnative src/terminal/nxnative.c src/terminal/nxsession.h src/terminal/nxwire.h src/terminal/nxhost.c tools/build-nxnative.sh keywords.cpp keywords.h dsl.c dsl.h Makefile always
+build build/rxnxnative.rxplugin: nxnative src/terminal/nxnative.c src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh keywords.cpp keywords.h dsl.c dsl.h Makefile always
 rule levelb_terminal
   command = cat $in > build/$name.crexx && cd build && rxc $imports $name.crexx && rxas $name.rxas
   description = Compile $name
-build build/nx2b.rxbin | build/nx2b.crexx build/nx2b.rxas: levelb_terminal src/terminal/curses.crexx src/terminal/files.crexx src/terminal/commands.crexx src/terminal/ring.crexx src/terminal/marks.crexx src/terminal/help.crexx src/terminal/xcommands.crexx src/terminal/nx2b.crexx | build/curses-build/rxcurses.rxplugin build/rxnxnative.rxplugin
+build build/nx2b.rxbin | build/nx2b.crexx build/nx2b.rxas: levelb_terminal src/terminal/curses.crexx src/terminal/files.crexx src/terminal/commands.crexx src/terminal/profile.crexx src/terminal/ring.crexx src/terminal/marks.crexx src/terminal/help.crexx src/terminal/xcommands.crexx src/terminal/nx2b.crexx | build/curses-build/rxcurses.rxplugin build/rxnxnative.rxplugin
   name = nx2b
   imports = -i "$$PWD/curses-build;$$PWD"
 build build/nx2b_console.rxbin | build/nx2b_console.crexx build/nx2b_console.rxas: levelb_terminal src/terminal/console.crexx src/terminal/files.crexx src/terminal/console-main.crexx
@@ -111,3 +101,9 @@ build test-nx2b: check nx2b nx2b-console
   run = expect tools/test-nx2b.exp nx2b && expect tools/test-nx2b.exp nx2b-console
 build build/nxdriver.rxbin | build/nxdriver.rexx build/nxdriver.rxas: rexx xhost.rexx
   name = nxdriver
+
+rule classic_host
+  command = sh tools/build-nxnative.sh host
+  description = Build isolated Classic macro host
+build build/nxhost: classic_host src/terminal/nxhost.c src/terminal/nxwire.h tools/build-nxnative.sh | build/toolpath
+build $app/MacOS/nxhost: executable build/nxhost

@@ -52,8 +52,39 @@ chooseitem: procedure = .int
   end
   return 0
 
-runx: procedure = .string expose buffer caret starts count mark anchor finish lo hi first last
+runx: procedure = .string expose buffer caret starts count mark anchor finish lo hi first last profileData wrapSearch tabsize lastFind xWidth xHeight xTop xScroll ring path text point exists revision saved current total markedFile sourceLo sourceHi sourceFirst sourceLast
   arg spec = .string, filename = .string, handle = .int, expose message = .string
+  ring = .int[]
+  path = .string[]
+  text = .string[]
+  point = .int[]
+  exists = .int[]
+  revision = .int[]
+  saved = .int[]
+  current = .int
+  total = .int
+  xWidth = .int
+  xHeight = .int
+  xTop = .int
+  xScroll = .int
+  wrapSearch = .int
+  tabsize = .int
+  markedFile = .int
+  sourceLo = .int
+  sourceHi = .int
+  sourceFirst = .int
+  sourceLast = .int
+  browse = current
+  originalName = filename
+  originBuffer = ""
+  originMark = ""
+  originCaret = 1
+  originAnchor = 1
+  originFinish = 1
+  searchSpec = lastFind
+  searchWrap = wrapSearch
+  msgmode = "ON"
+  previousMatch = 0
   caret = .int
   starts = .int[]
   count = .int
@@ -80,9 +111,13 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
   end
   packet = nxnative..start(homepath(name),params)
   j = 0
+  k = 0
   changed = 0
+  changedText = 0
+  originalBuffer = buffer
   do while left(packet,1) = "C"
     if changed then do
+      if browse = current & buffer \== originalBuffer then changedText = 1
       count = indexlines(buffer,starts)
       changed = 0
     end
@@ -97,9 +132,81 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
     if upper(word(command,1)) = "COMMAND" then command = strip(substr(command,8),"L")
     op = upper(word(command,1))
     p = substr(command,length(op)+2)
+    if op <> "L" & op <> "LOCATE" & op <> "FIND" then previousMatch = 0
     status = 0
     failure = ""
     select
+      /* A macro can inspect the rest of the ring without committing
+         edits to a file outside the invoking buffer's undo transaction. */
+      when browse <> current & wordpos(op,"NEXT NEXT_FILE PREV PREVIOUS PREVIOUS_FILE EXTRACT UP DOWN CURSOR TOP BOTTOM MARK ALL COUNT MSG MESSAGE EMSG FIND LOCATE L REFRESH WINWAIT") = 0 then failure = "Return to the invoking file before editing"
+      when wordpos(op,"NEXT NEXT_FILE PREV PREVIOUS PREVIOUS_FILE") > 0 then do
+        if browse = current then do
+          originBuffer = buffer
+          originCaret = caret
+          originMark = mark
+          originAnchor = anchor
+          originFinish = finish
+        end
+        step = 1
+        if left(op,1) = "P" then step = -1
+        browse = 1+((browse-1+step+total) <mod> total)
+        if browse = current then do
+          filename = originalName
+          buffer = originBuffer
+          caret = originCaret
+          mark = originMark
+          anchor = originAnchor
+          finish = originFinish
+        end
+        else do
+          filename = path[ring[browse]]
+          buffer = text[ring[browse]]
+          caret = point[ring[browse]]
+          mark = ""
+        end
+        changed = 1
+        previousMatch = 0
+      end
+      when op = "ALL" & p = "" then nop
+      when op = "COUNT" & (upper(space(p)) = "?? LM" | upper(space(p)) = "?? L") then do
+        fromRow = 1
+        toRow = limit
+        if upper(space(p)) = "?? LM" then do
+          fromRow = lo
+          toRow = hi
+        end
+        do j = fromRow to toRow
+          if starts[j+1]-starts[j] = 1 then status = status+1
+        end
+      end
+      when op = "WRAP" & wordpos(upper(p),"ON OFF") > 0 then searchWrap = upper(p) = "ON"
+      when op = "MSGMODE" & wordpos(upper(p),"ON OFF") > 0 then msgmode = upper(p)
+      when op = "FIND" & upper(p) = "RESTORE" then searchSpec = lastFind
+      when wordpos(op,"LOCATE L FIND C CHANGE") > 0 then do
+        replacing = op = "C" | op = "CHANGE"
+        pattern = p
+        if op = "FIND" & upper(p) = "REPEAT" then pattern = searchSpec
+        else if op = "FIND" | (pattern <> "" & pos(left(pattern,1),"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") > 0 & replacing = 0) then pattern = "/" || pattern || "/"
+        if replacing = 0 then searchSpec = pattern
+        at = caret
+        if previousMatch = caret then at = at+1
+        outcome = locate(pattern,replacing,buffer,at,searchWrap)
+        if outcome = "Found" then do
+          rest = substr(pattern,2)
+          matchSize = pos(left(pattern,1),rest)-1
+          if matchSize < 0 then matchSize = length(rest)
+          caret = max(1,at-matchSize)
+          previousMatch = caret
+        end
+        else if word(outcome,2) = "changed" then do
+          changed = 1
+          caret = at
+          mark = ""
+          previousMatch = 0
+        end
+        else if outcome = "No match" then status = 1
+        else status = -6
+      end
       when op = "EXTRACT" then do
         field = strip(upper(strip(p)),"B","/")
         stem = word(field,1)
@@ -129,12 +236,100 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
             values[5] = "0"
             values[6] = y
           end
+          when stem = "KEY" then values[1] = mappedkey(profileData,extension(filename),word(field,2))
+          when stem = "OS" then do
+            n = 4
+            values[1] = "Darwin"
+            values[2] = getenv("NX2_OS_RELEASE")
+            values[3] = "/"
+            values[4] = ":"
+          end
+          when stem = "SCREEN" then do
+            n = 2
+            values[1] = xHeight
+            values[2] = xWidth
+          end
+          when stem = "FLSCREEN" then do
+            n = 2
+            values[1] = xTop
+            values[2] = min(limit,xTop+xHeight-5)
+          end
+          when stem = "FT" then values[1] = extension(filename)
+          when stem = "WRAP" then values[1] = word("OFF ON",1+searchWrap)
+          when stem = "MSGMODE" then values[1] = msgmode
+          when stem = "RING" then do
+            n = total
+            do j = 1 to n
+              values[j] = path[ring[1+((browse+j-2) <mod> total)]]
+            end
+          end
+          when stem = "MARGINS" then do
+            n = 4
+            values[1] = "1"
+            values[2] = "80"
+            values[3] = "1"
+            values[4] = "80"
+          end
+          when stem = "ALT" | stem = "FILEINFO" then do
+            doc = ring[browse]
+            alterations = abs(revision[doc]-saved[doc])
+            if changedText & browse = current then alterations = alterations+1
+            if stem = "ALT" then do
+              n = 2
+              values[1] = alterations
+              values[2] = alterations
+            end
+            else do
+              n = 17
+              values[1] = filename
+              values[2] = limit
+              values[3] = alterations
+              values[4] = "0"
+              values[5] = "EDIT"
+              values[6] = extension(filename)
+              values[7] = word("OFF ON",1+searchWrap)
+              values[8] = "OFF"
+              values[9] = ""
+              values[10] = ""
+              values[11] = y x
+              values[12] = "1 80 1 80"
+              values[13] = tabsize
+              values[14] = "UTF-8"
+              values[15] = word("NEW OLD",1+exists[doc])
+              values[16] = xScroll
+              baseName = substr(filename,lastpos("/",filename)+1)
+              if lastpos(".",baseName) > 1 then baseName = left(baseName,lastpos(".",baseName)-1)
+              values[17] = baseName
+            end
+          end
           when stem = "SIZE" then values[1] = limit
           when stem = "FILENAME" | stem = "NAME" then values[1] = filename
           when stem = "ESCAPE" then values[1] = '1b'x
           when stem = "INSERT" then values[1] = "1"
           when stem = "CMDLINE" then values[1] = "0"
           when stem = "LASTMSG" then values[1] = message
+          when mark = "" & markedFile > 0 & (stem = "MARK" | stem = "MARKTEXT") then do
+            if stem = "MARK" then do
+              n = 7
+              values[1] = path[markedFile]
+              values[2] = sourceLo
+              values[3] = sourceHi
+              values[4] = sourceFirst
+              values[5] = sourceLast
+              values[6] = 0
+              values[7] = 0
+            end
+            else do
+              n = sourceHi-sourceLo+1
+              foreignOffsets = .int[]
+              otherRows = indexlines(text[markedFile],foreignOffsets)
+              do j = 1 to n
+                k = sourceLo+j-1
+                values[j] = substr(text[markedFile],foreignOffsets[k],foreignOffsets[k+1]-foreignOffsets[k]-1)
+                if sourceFirst > 0 then values[j] = substr(values[j],sourceFirst,max(0,min(sourceLast,length(values[j]))-sourceFirst+1))
+              end
+            end
+          end
           when mark = "" & (stem = "MARK" | stem = "MARKTEXT") then n = 0
           when stem = "MARK" then do
             n = 7
@@ -170,7 +365,9 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
         failure = runx(p,filename,handle,message)
         changed = 1
       end
-      when wordpos(op,"MSG MESSAGE EMSG") > 0 then message = p
+      when wordpos(op,"MSG MESSAGE EMSG") > 0 then do
+        if msgmode = "ON" then message = p
+      end
       when op = "KEYIN" then do
         buffer = insert(p,buffer,caret-1)
         caret = caret+length(p)
@@ -314,6 +511,14 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
       return failure
     end
     packet = nxnative..reply(status)
+  end
+  if browse <> current then do
+    buffer = originBuffer
+    caret = originCaret
+    mark = originMark
+    anchor = originAnchor
+    finish = originFinish
+    count = indexlines(buffer,starts)
   end
   if left(packet,1) = "E" then return substr(packet,2)
   return ""

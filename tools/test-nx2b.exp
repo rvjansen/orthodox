@@ -1,5 +1,6 @@
 # Exercise both terminal adapters in a private pseudo-terminal.
 set env(TERM) xterm-256color
+set env(NX2_PROFILE) ""
 set editor [lindex $argv 0]
 if {$editor eq ""} {set editor nx2b}
 set curses [expr {$editor ne "nx2b-console"}]
@@ -147,6 +148,145 @@ if {$curses} {
     if {[read $f] ne "xyz"} {error "Wrong ring data"}
     close $f
     file delete $dir/second
+    set pf "$dir/profile file"
+    set f [open $pf w]
+    puts $f {* custom keys
+key F6 = keyin A
+synonym hello = keyin Hello
+tabsize = 4
+extension = txt
+key F6 = keyin B}
+    close $f
+    putfile ""
+    spawn build/$editor --profile $pf $path $dir/other.txt
+    see $ready
+    send -- "\033\[17~\t"
+    command hello
+    command "key c-g = keyin !"
+    send -- "\007\023"
+    see "Saved"
+    # Refresh the profile without replacing good bindings on error.
+    set f [open $pf w]
+    puts $f "key F6 = keyin Bad\ntabsize = 99"
+    close $f
+    command "profile reload"
+    see "Profile line 2"
+    send -- "\033\[17~"
+    set f [open $pf w]
+    puts $f "key F6 = keyin C\nextension = txt\nkey F6 = keyin B"
+    close $f
+    command "profile reload"
+    see "Profile loaded"
+    send -- "\033\[17~\023"
+    see "Saved"
+    send -- "\033\[24~\033\[17~\023"
+    see "Saved"
+    send -- "\021\021"
+    finish
+    verify "A    Hello!AC"
+    set f [open $dir/other.txt]
+    if {[read $f] ne "B"} {error "Wrong extension mapping"}
+    close $f
+    file delete $pf $dir/other.txt
+    putfile "abcd\r\nefgh\r\nlast"
+    set dest "$dir/dest"
+    set f [open $dest w]
+    puts -nonewline $f "xy"
+    close $f
+    spawn build/$editor $path $dest
+    see $ready
+    send -- "\033OC"
+    command "mark block"
+    send -- "\033OB\033OC"
+    command "mark block"
+    command next
+    set remote "$dir/remote.x"
+    set f [open $remote w]
+    puts $f {address X
+'extract /mark/'
+'extract /marktext/'
+if mark.6 <> 0 | mark.4 <> 2 | mark.5 <> 3 then exit 8
+if marktext.1 <> 'bc' | marktext.2 <> 'fg' then exit 9
+'msg Remote block'}
+    close $f
+    command "macro $remote"
+    see "Remote block"
+    file delete $remote
+    send -- "\033OC"
+    command "mark move"
+    see "Moved mark"
+    command undo
+    command redo
+    command save
+    see "Saved"
+    command prev
+    command undo
+    command redo
+    command save
+    see "Saved"
+    verify "ad\r\neh\r\nlast"
+    command top
+    command "mark line"
+    command 2
+    command "mark line"
+    command next
+    command top
+    command "mark copy"
+    see "Copied mark"
+    command save
+    see "Saved"
+    send -- "\021\021"
+    finish
+    set f [open $dest]
+    set got [read $f]
+    close $f
+    if {$got ne "xbcy\nad\neh\n fg"} {error "Wrong cross-file result '$got'"}
+    file delete $dest
+    putfile "drop\nabc\ndrop\n\nend"
+    set dest "$dir/two.txt"
+    set f [open $dest w]
+    puts -nonewline $f "second"
+    close $f
+    spawn build/$editor $path $dest
+    see $ready
+    set probe "$dir/probe.x"
+    set f [open $probe w]
+    puts $f {address X
+'extract /ring/'
+'extract /screen/'
+'extract /fileinfo/'
+'extract /os/'
+'extract /flscreen/'
+'extract /key F4/'
+if ring.0 <> 2 | fileinfo.2 <> 5 | fileinfo.1 <> ring.1 then exit 10
+if screen.1 <> 10 | screen.2 <> 65 | os.3 <> '/' then exit 11
+if flscreen.1 <> 1 | key.1 <> 'save' then exit 12
+'next_file'
+'extract /ft/'
+'extract /name/'
+if ft.1 <> 'TXT' | name.1 <> ring.2 then exit 13
+'previous_file'
+'msg Checked ring'}
+    close $f
+    command "macro $probe"
+    see "Checked ring"
+    command totlines
+    see "5 non-blank lines found in 2"
+    if {[file exists orig/xmacros/remove.x] && [file exists orig/xmacros/markto.x]} {
+        command "remove /drop/"
+        see "2 line(s) were removed"
+        command totlines
+        see "3 non-blank lines found in 2"
+        command top
+        command "markto b"
+        command "mark upper"
+        command save
+        see "Saved"
+        verify "ABc\n\nend"
+    }
+    send -- "\021\021"
+    finish
+    file delete $probe $dest
     putfile "say 'Hello'\r\nexit\r\n"
     spawn build/$editor $path
     see $ready
@@ -307,6 +447,77 @@ else 'msg Cancelled' rc}
     verify "options levelb\nsay 'hello'\nX-- third line\n"
     file delete $path
     set path $originalPath
+    # Plain X2 text profiles, including classic comments and padded PF labels.
+    set sample "$dir/classic.pro"
+    set f [open $sample w]
+    puts $f {/* profile
+       comment */
+KEY F2 = Save /* inline */
+COLOUR DATA = Light Grey on Blue
+PFLine = "F2=Save  F3=Quit"
+HIGHLIGHT_KEYWORD = _RESET}
+    close $f
+    putfile "before"
+    spawn build/$editor $path
+    see $ready
+    command "profile $sample"
+    see "F2=Save  F3=Quit"
+    command "profile reset"
+    see $ready
+    send -- "\021"
+    finish
+    file delete $sample
+    set stty_init "rows 12 columns 100"
+    putfile "abc\ndef"
+    spawn build/$editor --profile eos2.pro $path
+    see "F1=Help  2=Save  3=Quit  4=File"
+    see "10=Next"
+    send -- "\033OC\033\[3;5~\rZ\033\[13;5uY\033OQ"
+    see "Saved"
+    verify "a\nZ\nYdef"
+    send -- "\033\[18~"
+    see "name "
+    send -- "\033"
+    see "===>"
+    send -- "\033\[19~"
+    see "EDIT "
+    send -- "\033"
+    see "===>"
+    command "pfline alt"
+    see "10=Prev"
+    command "pfline normal"
+    see "10=Next"
+    send -- "\033OS"
+    finish
+    set extra "$dir/other.txt"
+    putfile "$extra"
+    spawn build/$editor /P eos2.pro $path
+    see "10=Next"
+    send -- "\0331"
+    see "2/2"
+    send -- "\033\[21;3~"
+    see "1/2"
+    send -- "\033\[21~"
+    see "2/2"
+    send -- "new\033OS"
+    see "1/1"
+    send -- "\033OR"
+    finish
+    set f [open $extra]
+    if {[read $f] ne "new"} {error "EOS2 File failed"}
+    close $f
+    file delete $extra
+    putfile "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl"
+    spawn build/$editor --profile eos2.pro $path
+    see "10=Next"
+    send -- "\033\[6~"
+    see "9"
+    send -- "\033\[5~"
+    send -- "\033l\033OB\033l"
+    command "mark upper"
+    send -- "\033OS"
+    finish
+    verify "A\nB\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl"
 }
 putfile "a\r\nb\nc"
 spawn build/$editor $path

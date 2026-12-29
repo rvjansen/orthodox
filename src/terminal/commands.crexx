@@ -68,8 +68,8 @@ commandkey: procedure = .string expose cmd editing cp historyPos historySize his
 
 binding: procedure = .string
   arg key = .string
-  keys = "F1 F2 F3 F4 F5 F6 F9 F10 F11 F12 Ctrl-s Ctrl-q Ctrl-z Ctrl-y Ctrl-d Ctrl-c Ctrl-x Ctrl-v Ctrl-f Ctrl-k Alt-b Alt-l Alt-c Alt-m Alt-d Alt-u"
-  actions = "help splitjoin q save name e undo redo prev next save q undo redo delete copy cut paste repfind live block line copy move delete clear"
+  keys = "F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 Ctrl-s Ctrl-q Ctrl-z Ctrl-y Ctrl-d Ctrl-c Ctrl-x Ctrl-v Ctrl-f Ctrl-k Alt-b Alt-l Alt-c Alt-m Alt-d Alt-u"
+  actions = "help splitjoin q save name e pageup pagedown undo redo prev next save q undo redo delete copy cut paste repfind live block line copy move delete clear"
   n = wordpos(key,keys)
   if n = 0 then return ""
   if left(key,4) = "Alt-" then return "mark" word(actions,n)
@@ -80,7 +80,7 @@ wordchar: procedure = .int
   return pos(ch,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") > 0 & length(ch) > 0
 
 locate: procedure = .string
-  arg spec = .string, change = .int, expose text = .string, expose point = .int
+  arg spec = .string, change = .int, expose text = .string, expose point = .int, wrap = .int
   if length(spec) < 2 then return "Use l /text/ or c /old/new/*"
   delim = left(spec,1)
   tail = substr(spec,2)
@@ -115,7 +115,7 @@ locate: procedure = .string
   do forever
     at = pos(needle,hay,p)
     if at = 0 then do
-      if change | wrapped then leave
+      if change | wrapped | wrap = 0 then leave
       p = 1
       wrapped = 1
       iterate

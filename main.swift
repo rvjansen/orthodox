@@ -6,7 +6,7 @@ struct Failure: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
-struct XPopup: Decodable {
+struct XPopup {
     let title: String
     let items: [String]
     let selected: Int
@@ -28,20 +28,6 @@ struct XPopup: Decodable {
     }
 }
 
-func waitForXHost(_ process: Process, in directory: URL) throws {
-    let request = directory.appendingPathComponent("popup.json")
-    let answer = directory.appendingPathComponent("selection")
-    while process.isRunning {
-        if FileManager.default.fileExists(atPath:request.path) {
-            let popup = try JSONDecoder().decode(XPopup.self,from:Data(contentsOf:request))
-            try FileManager.default.removeItem(at:request)
-            let index = Thread.isMainThread ? popup.choose() : DispatchQueue.main.sync { popup.choose() }
-            try Data(String(index).utf8).write(to:answer,options:.atomic)
-        }
-        Thread.sleep(forTimeInterval:0.04)
-    }
-}
-
 // Separate files keep large macro inputs and diagnostics out of argv and pipes.
 func run(_ program: String, _ args: [String], input: String = "") throws -> String {
     let fm = FileManager.default
@@ -59,19 +45,7 @@ func run(_ program: String, _ args: [String], input: String = "") throws -> Stri
         p.standardInput = try FileHandle(forReadingFrom: paths[0])
         p.standardOutput = try FileHandle(forWritingTo: paths[1])
         p.standardError = try FileHandle(forWritingTo: paths[2])
-        if program == "xhost" {
-            var environment = ProcessInfo.processInfo.environment
-            environment["NEPM_POPUP"] = "1"
-            p.environment = environment
-        }
         try p.run()
-        if program == "xhost" {
-            do { try waitForXHost(p,in:dir) }
-            catch {
-                if p.isRunning { p.terminate() }
-                throw error
-            }
-        }
         p.waitUntilExit()
         let out = try String(contentsOf: paths[1], encoding: .utf8)
         if p.terminationStatus != 0 {
@@ -87,33 +61,16 @@ func run(_ program: String, _ args: [String], input: String = "") throws -> Stri
         _ = try invoke("rxas", ["macro.rxas"])
         file = dir.appendingPathComponent("macro.rxbin")
     }
-    if program == "xhost" {
-        let python = try String(contentsOf:resources.appendingPathComponent("pythonpath"),encoding:.utf8)
-            .trimmingCharacters(in:.newlines)
-        let root = projectRoot
-        return try invoke(python,[root+"/xhost.py",root,bin,file.path])
-    }
     return try invoke("rxvm", [file.path] + args)
 }
 
-struct XEdit: Decodable {
+struct XEdit {
     let text: String
     let offset: Int
     let message: String
     let menuOperations: [[String]]?
 }
 
-func xMacro(_ spec: String, text: String, range: NSRange, filename: String) throws -> XEdit {
-    let state: [String:Any] = ["supportsMenus":true,"spec":spec,"text":text,"offset":range.location,
-                               "length":range.length,"filename":filename]
-    let input = try JSONSerialization.data(withJSONObject:state)
-    let reply = try run("xhost",[],input:String(decoding:input,as:UTF8.self))
-    let edit = try JSONDecoder().decode(XEdit.self,from:Data(reply.utf8))
-    guard edit.offset >= 0 && edit.offset <= edit.text.utf16.count else {
-        throw Failure("Invalid X macro cursor position")
-    }
-    return edit
-}
 
 func transform(_ name: String, _ source: String) throws -> String {
     guard name == "upper" || name.hasSuffix(".rexx") else { throw Failure("Use macro path/to/file.rexx") }
@@ -191,7 +148,7 @@ private final class PaletteController: NSObject {
     }
 }
 
-private let projectRoot: String = {
+let projectRoot: String = {
     if let home = ProcessInfo.processInfo.environment["NEPMHOME"], !home.isEmpty {
         return URL(fileURLWithPath:(home as NSString).expandingTildeInPath).standardizedFileURL.path
     }
@@ -910,6 +867,7 @@ if CommandLine.arguments.contains("--test") {
             print(file, module.names)
         }
     }
+    try testXHost()
     let x = try xMacro("xupper",text:"λabc\r\nsecond",range:NSRange(location:1,length:0),filename:"demo")
     precondition(x.text == "ΛABC\r\nsecond" && x.offset == 1)
     print("nepm tests passed")

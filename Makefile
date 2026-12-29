@@ -11,16 +11,15 @@ syntax_flags = -DHAVE_DSLSH -DNEPM_RXC='"$(shell command -v rxc)"'
 dsl_source = $(DSLSH)/codebuffer
 endif
 
-all: $(app)/MacOS/nepm $(res)/nepm.rxbin $(res)/upper.rxbin $(res)/xhost.rxbin
+all: $(app)/MacOS/nxhost $(app)/MacOS/nepm $(res)/nepm.rxbin $(res)/upper.rxbin $(res)/xhost.rxbin
 	codesign --force --sign - build/nepm.app
 
-$(app)/MacOS/nepm: main.swift EPM.swift $(syntax_objects) Info.plist Makefile tools/compile-nepm.sh
+$(app)/MacOS/nepm: main.swift EPM.swift XHost.swift $(syntax_objects) Info.plist Makefile tools/compile-nepm.sh
 	mkdir -p $(app)/MacOS $(res)
 	cp Info.plist $(app)/
 	printf '%s' "$(bin)" > $(res)/toolpath
 	printf '%s' "$(CURDIR)" > $(res)/projectpath
-	command -v python3 > $(res)/pythonpath
-	sh tools/compile-nepm.sh -module-cache-path build/cache -import-objc-header keywords.h main.swift EPM.swift $(syntax_objects) -lc++ -o $@
+	sh tools/compile-nepm.sh -module-cache-path build/cache -import-objc-header keywords.h main.swift EPM.swift XHost.swift $(syntax_objects) -lc++ -o $@
 
 vpath %.rexx macros
 $(res)/%.rxbin: build/%.rxbin
@@ -44,20 +43,14 @@ test: all
 
 smoke: all
 	cp $(res)/*path $(res)/*.rxbin build/
-	sh tools/compile-nepm.sh -module-cache-path build/cache -import-objc-header keywords.h main.swift EPM.swift $(syntax_objects) -lc++ -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Info.plist -o build/check
+	sh tools/compile-nepm.sh -module-cache-path build/cache -import-objc-header keywords.h main.swift EPM.swift XHost.swift $(syntax_objects) -lc++ -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Info.plist -o build/check
 	build/check --smoke
 
 standalone: smoke
 	build/check
 
-.PHONY: nx2 test-nx2 nx2-python test-nx2-python
+.PHONY: nx2 test-nx2
 nx2: build/nx2
-nx2-python: build/nx2-python build/keywords.dylib build/nepm.rxbin build/upper.rxbin build/xhost.rxbin
-
-build/nx2-python: src/terminal/nx2.py
-	mkdir -p build
-	install -m 755 "$<" "$@"
-
 build/%.rxbin: %.rexx
 	mkdir -p build
 	cp "$<" build/$*.rexx
@@ -65,9 +58,6 @@ build/%.rxbin: %.rexx
 
 test-nx2: nx2
 	expect tools/test-nx2b.exp nx2
-
-test-nx2-python: nx2-python
-	sh tools/test-nx2-python.sh
 
 # Rebuild the shared engine when the optional dependency or compiler changes.
 .PHONY: check-config
@@ -80,9 +70,6 @@ build/syntax-config: check-config
 build/keywords.o: keywords.cpp keywords.h dsl.h Makefile build/syntax-config
 	mkdir -p build
 	/usr/bin/clang++ -std=c++17 $(syntax_flags) -Wall -O2 -c keywords.cpp -o $@
-
-build/keywords.dylib: $(syntax_objects)
-	/usr/bin/clang++ -dynamiclib $^ -o $@
 
 build/dsl.o: dsl.c dsl.h Makefile build/syntax-config $(wildcard $(DSLSH)/codebuffer/*.h)
 	mkdir -p build
@@ -104,7 +91,7 @@ build/rxnxnative.rxplugin: src/terminal/nxnative.c src/terminal/nxsession.h src/
 	sh tools/build-nxnative.sh
 	clang++ -bundle build/nxnative.o $(syntax_objects) -lncurses -o $@
 
-build/nx2b.rxbin: src/terminal/curses.crexx src/terminal/files.crexx src/terminal/commands.crexx src/terminal/ring.crexx src/terminal/marks.crexx src/terminal/help.crexx src/terminal/xcommands.crexx src/terminal/nx2b.crexx build/curses-build/rxcurses.rxplugin build/rxnxnative.rxplugin
+build/nx2b.rxbin: src/terminal/curses.crexx src/terminal/files.crexx src/terminal/commands.crexx src/terminal/profile.crexx src/terminal/ring.crexx src/terminal/marks.crexx src/terminal/help.crexx src/terminal/xcommands.crexx src/terminal/nx2b.crexx build/curses-build/rxcurses.rxplugin build/rxnxnative.rxplugin
 	cat $(filter %.crexx,$^) > build/nx2b.crexx
 	cd build && rxc -i "$$PWD/curses-build;$$PWD" nx2b.crexx && rxas nx2b.rxas
 
@@ -130,3 +117,7 @@ build/nxdriver.rxbin: xhost.rexx
 
 build/nxhost: src/terminal/nxhost.c src/terminal/nxwire.h tools/build-nxnative.sh
 	sh tools/build-nxnative.sh host
+
+$(app)/MacOS/nxhost: build/nxhost
+	mkdir -p $(app)/MacOS
+	install -m 755 $< $@

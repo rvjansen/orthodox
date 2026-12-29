@@ -1,0 +1,165 @@
+/* User settings are data. Only a key press or an explicit command runs
+   a mapping. Never load a profile from the document directory implicitly. */
+extension: procedure = .string
+  arg filename = .string
+  dot = lastpos(".",filename)
+  if dot <= lastpos("/",filename)+1 then return ""
+  return upper(substr(filename,dot+1))
+
+keyname: procedure = .string
+  arg which = .string
+  which = upper(strip(which))
+  if which = "PGUP" then which = "PAGEUP"
+  if which = "PGDN" then which = "PAGEDOWN"
+  if left(which,2) = "C-" then which = "CTRL-" || substr(which,3)
+  if left(which,2) = "A-" then which = "ALT-" || substr(which,3)
+  if which = "CTRL-DEL" then which = "CTRL-DELETE"
+  if wordpos(which,"ALT-F10 CTRL-DELETE CTRL-ENTER") > 0 then return which
+  if wordpos(which,"F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 TAB ENTER INSERT DELETE BACKSPACE HOME END UP DOWN LEFT RIGHT PAGEUP PAGEDOWN") > 0 then return which
+  if left(which,5) = "CTRL-" & length(which) = 6 & pos(right(which,1),"ABCDEFGJKLNOPQRSTUVWXYZ") > 0 then return which
+  if left(which,4) = "ALT-" & length(which) = 5 & pos(right(which,1),"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") > 0 then return which
+  return ""
+
+setting: procedure = .string
+  arg config = .string, ext = .string, option = .string, fallback = .string
+  token = '0a'x || ext || " " || option || "="
+  where = lastpos(token,config)
+  if where = 0 then do
+    token = '0a'x || "* " || option || "="
+    where = lastpos(token,config)
+  end
+  if where = 0 then return fallback
+  from = where+length(token)
+  return substr(config,from,pos('0a'x,config,from)-from)
+
+defineoption: procedure = .string
+  arg expose config = .string, expose section = .string, entry = .string
+  eq = pos("=",entry)
+  if eq < 2 then return "Expected option = value"
+  option = space(upper(left(entry,eq-1)))
+  value = strip(substr(entry,eq+1))
+  if length(value) >= 2 & left(value,1) = '22'x & right(value,1) = '22'x then value = substr(value,2,length(value)-2)
+  if value = "" then return "Missing value for" option
+  select
+    when wordpos(option,"PFLINE A-PFLINE C-PFLINE S-PFLINE") > 0 then nop
+    when word(option,1) = "COLOUR" | word(option,1) = "COLOR" then do
+      areaName = word(option,2)
+      if words(option) <> 2 | wordpos(areaName,"ALT_KEYWORDS BROWSE_DATA COMMAND COMMAND_STACK COMMENT DATA FILENAME PFLINE HIGHLIGHT KEYWORDS MARK MESSAGE MOD_FILENAME QUOTES SHADOW_CURSOR STATUS TOFEOF") = 0 then return "Unknown colour area" areaName
+      option = "COLOUR" areaName
+      names = space(upper(value))
+      divider = pos(" ON ",names)
+      if divider = 0 then return "Expected foreground ON background"
+      ink = pcColour(left(names,divider-1))
+      paper = pcColour(substr(names,divider+4))
+      if ink < 0 | paper < 0 then return "Unknown colour" value
+      value = ink paper
+    end
+    when option = "COMMENT_FORMATTING" & upper(value) = "NONE" then nop
+    when (option = "ALT_HIGHLIGHT_KW" | option = "HIGHLIGHT_KEYWORD") & upper(value) = "_RESET" then nop
+    when option = "FILE_EXTENSION" | option = "EXTENSION" | option = "FILETYPE" then do
+      if left(value,1) = "." then value = substr(value,2)
+      if value = "" | words(value) <> 1 then return "Expected one extension"
+      section = upper(value)
+      return ""
+    end
+    when word(option,1) = "KEY" then do
+      which = keyname(subword(option,2))
+      if which = "" then return "Unsupported key" subword(option,2)
+      option = "KEY" which
+    end
+    when word(option,1) = "SYNONYM" then do
+      if words(option) <> 2 then return "Expected one synonym name"
+    end
+    when wordpos(option,"INSERT WRAP SYNTAX") > 0 then do
+      value = upper(value)
+      if value <> "ON" & value <> "OFF" then return "Use ON or OFF for" option
+    end
+    when option = "TABSIZE" then do
+      if length(value) > 2 | verify(value,"0123456789") > 0 then return "TABSIZE must be 1 to 32"
+      if (value as .int) < 1 | (value as .int) > 32 then return "TABSIZE must be 1 to 32"
+    end
+    otherwise return "Unknown option" option
+  end
+  config = config || '0a'x || section || " " || option || "=" || value || '0a'x
+  return ""
+
+loadprofile: procedure = .string
+  arg filename = .string, expose config = .string
+  candidate = ""
+  if filename <> "" then do
+    if rxfs..pathkind(filename) <> 1 then return "Cannot open profile" filename
+    data = ""
+    originalData = ""
+    newline = ""
+    found = 0
+    err = loadfile(filename,originalData,data,newline,found)
+    if err <> "" then return err
+    offsets = .int[]
+    rows = indexlines(data,offsets)
+    section = "*"
+    inComment = 0
+    do i = 1 to rows
+      entry = strip(translate(substr(data,offsets[i],offsets[i+1]-offsets[i]-1)," ",'09'x))
+      if inComment = 0 & (entry = "" | left(entry,1) = "*" | left(entry,2) = "//") then iterate
+      /* Preserve quoted PFLine text, including its leading alignment. */
+      clean = ""
+      quoted = 0
+      do j = 1 to length(entry)
+        ch = substr(entry,j,1)
+        if inComment then do
+          if substr(entry,j,2) = "*/" then do
+            inComment = 0
+            j = j+1
+          end
+        end
+        else if quoted = 0 & substr(entry,j,2) = "/*" then do
+          inComment = 1
+          j = j+1
+        end
+        else do
+          if ch = '"' then quoted = 1-quoted
+          clean = clean || ch
+        end
+      end
+      entry = strip(clean)
+      if entry = "" | left(entry,1) = "*" | left(entry,2) = "//" then iterate
+      err = defineoption(candidate,section,entry)
+      if err <> "" then return "Profile line" i || ":" err
+    end
+    if inComment then return "Unterminated profile comment"
+  end
+  config = candidate
+  return ""
+
+mappedkey: procedure = .string
+  arg config = .string, ext = .string, inputKey = .string
+  if inputKey = "" then return ""
+  which = keyname(inputKey)
+  if which = "" then return ""
+  if left(which,5) = "CTRL-" & length(which) = 6 then which = "Ctrl-" || lower(right(which,1))
+  if left(which,4) = "ALT-" & length(which) = 5 then which = "Alt-" || lower(right(which,1))
+  return setting(config,ext,"KEY" upper(which),binding(which))
+
+keyhint: procedure = .string
+  arg config = .string, ext = .string, which = .string, label = .string
+  action = setting(config,ext,"KEY" which,"")
+  if action = "" then return which label
+  return which || " " || left(action,min(14,length(action)))
+
+pcColour: procedure = .int
+  arg name = .string
+  name = changestr("GRAY",space(name,0),"GREY")
+  if name = "MAGENTA" then name = "PINK"
+  if name = "LIGHTMAGENTA" then name = "LIGHTPINK"
+  return wordpos(name,"BLACK BLUE GREEN CYAN RED PINK BROWN LIGHTGREY DARKGREY LIGHTBLUE LIGHTGREEN LIGHTCYAN LIGHTRED LIGHTPINK YELLOW WHITE")-1
+
+applycolours: procedure = .void
+  arg config = .string, ext = .string
+  areas = "DATA MARK COMMAND STATUS MESSAGE HIGHLIGHT DATA PFLINE FILENAME MOD_FILENAME"
+  call nxnative..palette 0,-1,-1
+  do i = 1 to words(areas)
+    pair = setting(config,ext,"COLOUR" word(areas,i),"")
+    if pair <> "" then call nxnative..palette i,word(pair,1) as .int,word(pair,2) as .int
+  end
+  call nxnative..palette -1,-1,-1
+  return

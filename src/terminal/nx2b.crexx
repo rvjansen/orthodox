@@ -1,5 +1,5 @@
 /* nx2b curses editor. Offsets in the buffer are one-based Unicode scalars. */
-main: procedure = .int expose ring total current serial path savedPath original text point ending exists syntaxOn undoText undoPos cmd editing cp historyPos historySize history mark anchor finish caret count starts lo hi first last buffer row col keepMark clip hasClip
+main: procedure = .int expose ring total current serial path savedPath original text point ending exists syntaxOn undoText undoPos cmd editing cp historyPos historySize history mark anchor finish caret count starts lo hi first last buffer row col keepMark clip hasClip revision newest oldest saved profileData wrapSearch tabsize lastFind xWidth xHeight xTop xScroll markedFile sourceLo sourceHi sourceFirst sourceLast
   arg argv = .string[]
   total = .int
   current = .int
@@ -43,6 +43,10 @@ main: procedure = .int expose ring total current serial path savedPath original 
   priorMark = ""
   priorAnchor = 1
   priorFinish = 1
+  sourceLo = 1
+  sourceHi = 1
+  sourceFirst = 0
+  sourceLast = 0
   history = .string[]
   historySize = 0
   historyPos = 0
@@ -60,6 +64,22 @@ main: procedure = .int expose ring total current serial path savedPath original 
     end
   end
   current = 1
+  profilePath = homepath(getenv("NX2_PROFILE"))
+  profileData = ""
+  failure = loadprofile(profilePath,profileData)
+  if failure <> "" then do
+    say failure
+    return 1
+  end
+  profileChanged = 1
+  legend = "PFLINE"
+  xWidth = 0
+  xHeight = 0
+  xTop = 1
+  xScroll = 0
+  ext = ""
+  tabsize = 2
+  wrapSearch = 1
   handle = termopen()
   if handle < 0 then return 1
   starts = .int[]
@@ -115,6 +135,10 @@ main: procedure = .int expose ring total current serial path savedPath original 
           priorMark = mark
           priorAnchor = anchor
           priorFinish = finish
+          sourceLo = lo
+          sourceHi = hi
+          sourceFirst = first
+          sourceLast = last
         end
       end
       buffer = text[id]
@@ -132,6 +156,19 @@ main: procedure = .int expose ring total current serial path savedPath original 
         finish = priorFinish
         markedFile = 0
       end
+    end
+    if profileChanged | ext <> extension(path[id]) | syntaxOn[id] < 0 then do
+      ext = extension(path[id])
+      call applycolours profileData,ext
+      oldwidth = 0
+      syntaxDefault = "ON"
+      if upper(setting(profileData,ext,"HIGHLIGHT_KEYWORD","")) = "_RESET" then syntaxDefault = "OFF"
+      tabsize = setting(profileData,ext,"TABSIZE","2") as .int
+      wrapSearch = setting(profileData,ext,"WRAP","ON") = "ON"
+      over = setting(profileData,ext,"INSERT","ON") = "OFF"
+      if syntaxOn[id] < 0 then syntaxOn[id] = setting(profileData,ext,"SYNTAX",syntaxDefault) = "ON"
+      profileChanged = 0
+      reload = 1
     end
     recolour = rebuild | reload | syntaxPath \== path[id] | engine = 1
     if recolour then do
@@ -179,7 +216,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
       else if engine = 1 then badge = "DSLSH..." badge
       else if engine < 0 then badge = "EPM fallback" badge
       header = " nx2 " || current || "/" || total || " " || title
-      call paint frame,1,left(displaytext(header),max(0,width-length(badge)-1)) || right(badge,min(width-1,length(badge))),4
+      call paint frame,1,left(displaytext(header),max(0,width-length(badge)-1)) || right(badge,min(width-1,length(badge))),9+dirty
       do n = 1 to page
         line = top+n-1
         selected = mark <> "" & line >= lo & line <= hi
@@ -213,9 +250,19 @@ main: procedure = .int expose ring total current serial path savedPath original 
         cursorX = 5+cp-shift
       end
       call paint frame,height-1,left(prefix || promptText,width-1),3
-      status = " F1 Help  F2 Split/Join  F3 Quit  F4 Save  Esc Command"
+      status = " " || keyhint(profileData,ext,"F1","Help") || "  " || keyhint(profileData,ext,"F2","Split/Join") || "  " || keyhint(profileData,ext,"F3","Quit") || "  " || keyhint(profileData,ext,"F4","Save") || "  Esc Command"
+      status = displaytext(setting(profileData,ext,legend,status))
+      /* Fit the 80-column X2 legend without writing the last cell. */
+      if length(status) >= width then do
+        gap = pos("   ",status)
+        do while gap > 0 & length(status) >= width
+          status = delstr(status,gap,1)
+          gap = pos("   ",status)
+        end
+        if length(status) >= width then status = space(status)
+      end
       if confirm then status = " Discard changes? Y/N   W Write and close"
-      call paint frame,height,left(status,width-1),4
+      call paint frame,height,left(status,width-1),8
     end
     if present(handle,frame,cursorY,cursorX) < 0 then leave
     kind = readkey(handle,event,engine=1)
@@ -249,9 +296,13 @@ main: procedure = .int expose ring total current serial path savedPath original 
       call prompt ""
       iterate
     end
-    else request = binding(key)
+    else request = mappedkey(profileData,ext,key)
     if key = "F7" then key = "PageUp"
     if key = "F8" then key = "PageDown"
+    if request <> "" then do
+      aliasCommand = setting(profileData,ext,"SYNONYM" upper(word(request,1)),"")
+      if aliasCommand <> "" then request = strip(aliasCommand subword(request,2))
+    end
     op = lower(word(request,1))
     param = strip(substr(request,length(op)+1))
     if left(request,1) = "/" then do
@@ -270,12 +321,99 @@ main: procedure = .int expose ring total current serial path savedPath original 
       op = "split"
       if caret = starts[row+1]-1 then op = "join"
     end
+    /* X2 movement names can also be targets of KEY and SYNONYM. */
+    if op = "cursor" then do
+      targetKey = wordpos(lower(param),"up down left right eol col1 nextline")
+      if targetKey > 0 then do
+        key = word("Up Down Left Right End Home Enter",targetKey)
+        op = ""
+      end
+    end
+    targetKey = wordpos(op,"pageup pagedown tab backspace delchar enter")
+    if targetKey > 0 then do
+      key = word("PageUp PageDown Tab Backspace Delete Enter",targetKey)
+      op = ""
+    end
     wasTyping = typing
     typing = 0
     before = buffer
     oldpoint = caret
     keepMark = 0
     select
+      when op = "profile" | op = "xprofile" then do
+        if param = "" then do
+          notice = "Built-in profile"
+          if profilePath <> "" then notice = profilePath
+        end
+        else do
+          nextPath = homepath(param)
+          if lower(param) = "reload" then nextPath = profilePath
+          if lower(param) = "reset" then nextPath = ""
+          notice = loadprofile(nextPath,profileData)
+          if notice = "" then do
+            profilePath = nextPath
+            notice = "Profile loaded"
+            do j = 1 to total
+              syntaxOn[ring[j]] = -1
+            end
+            profileChanged = 1
+          end
+        end
+      end
+      when op = "key" | op = "synonym" | op = "set" then do
+        entry = param
+        if op <> "set" then entry = op param
+        if pos("=",entry) = 0 & op = "key" then do
+          notice = mappedkey(profileData,ext,param)
+          if notice = "" then notice = "No binding"
+        end
+        else do
+          section = "*"
+          notice = defineoption(profileData,section,entry)
+          if notice = "" then do
+            notice = "Setting updated"
+            if op = "set" then do
+              profileChanged = 1
+              syntaxOn[id] = -1
+            end
+          end
+        end
+      end
+      when op = "nop" then nop
+      when op = "pfline" then do
+        select
+          when param = "" | lower(param) = "normal" then legend = "PFLINE"
+          when lower(param) = "alt" then legend = "A-PFLINE"
+          when lower(param) = "ctrl" then legend = "C-PFLINE"
+          when lower(param) = "shift" then legend = "S-PFLINE"
+          otherwise notice = "Use pfline normal, alt, ctrl or shift"
+        end
+      end
+      when op = "openfile" then do
+        linePath = strip(substr(buffer,starts[row],starts[row+1]-starts[row]-1))
+        if length(linePath) >= 2 & left(linePath,1) = '"' & right(linePath,1) = '"' then linePath = substr(linePath,2,length(linePath)-2)
+        if linePath = "" then notice = "No filename on this line"
+        else notice = openbuffer(linePath)
+      end
+      when op = "eraseeol" then buffer = delstr(buffer,caret,starts[row+1]-1-caret)
+      when op = "input" then do
+        buffer = insert('0a'x || param,buffer,starts[row+1]-2)
+        caret = starts[row+1]
+      end
+      when op = "cursor" & space(param) = "+1 0" then caret = starts[min(count,row+1)]
+      when op = "forward" | op = "backward" then do
+        step = page
+        if op = "backward" then step = -step
+        top = max(1,min(max(1,count-page+1),top+step))
+        dest = max(1,min(count,row+step))
+        caret = min(starts[dest]+col-1,starts[dest+1]-1)
+      end
+      when op = "cmdtext" then call prompt param || " "
+      when op = "insmode" then over = 1-over
+      when op = "keyin" then do
+        buffer = insert(param,buffer,caret-1)
+        caret = caret+length(param)
+      end
       when wordpos(op,"open e edit new") > 0 then do
         if param = "" & op <> "new" then call prompt "e "
         else notice = openbuffer(param)
@@ -357,7 +495,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
         if param = "" then call prompt "l /"
         else do
           if change = 0 then lastFind = param
-          notice = locate(param,change,buffer,caret)
+          notice = locate(param,change,buffer,caret,wrapSearch)
         end
       end
       when op = "help" then do
@@ -382,6 +520,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
         notice = "Syntax colours" word("off on",syntaxOn[id]+1)
       end
       when op = "live" then do
+        markedFile = 0
         if mark = "" then do
           anchor = caret
           mark = "live"
@@ -392,7 +531,10 @@ main: procedure = .int expose ring total current serial path savedPath original 
         action = lower(word(param,1))
         if action = "" then action = "line"
         select
-          when action = "clear" then mark = ""
+          when action = "clear" then do
+            mark = ""
+            markedFile = 0
+          end
           when action = "line" | action = "block" then do
             if words(param) > 2 | (words(param) = 2 & lower(word(param,2)) <> "extend") then do
               notice = "Expected EXTEND"
@@ -402,6 +544,10 @@ main: procedure = .int expose ring total current serial path savedPath original 
             if mark <> action | (anchor <> finish & lower(word(param,2)) <> "extend") then anchor = caret
             mark = action
             finish = caret
+          end
+          when mark = "" & markedFile > 0 & (action = "copy" | action = "move") then do
+            notice = transfer(markedFile,action="move",sourceLo,sourceHi,sourceFirst,sourceLast)
+            if keepMark then markedFile = 0
           end
           when mark = "" then notice = "No marked text"
           when action = "copy" then notice = markedit("duplicate")
@@ -437,6 +583,10 @@ main: procedure = .int expose ring total current serial path savedPath original 
         oldmark = mark
         oldanchor = anchor
         oldfinish = finish
+        xWidth = width
+        xHeight = height
+        xTop = top
+        xScroll = scroll
         failure = runx(spec,path[id],handle,notice)
         if failure <> "" then do
           notice = failure
@@ -446,6 +596,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
           anchor = oldanchor
           finish = oldfinish
         end
+        if mark <> "" then markedFile = 0
         keepMark = 1
         rebuild = 1
         oldwidth = 0
@@ -486,8 +637,8 @@ main: procedure = .int expose ring total current serial path savedPath original 
         caret = min(starts[row]+col-1,starts[row+1]-1)
       end
       when key = "Tab" then do
-        buffer = insert("  ",buffer,caret-1)
-        caret = caret+2
+        buffer = insert(copies(" ",tabsize),buffer,caret-1)
+        caret = caret+tabsize
       end
       when addition \== "" then do
         typing = kind = 2
@@ -504,11 +655,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
     end
     if buffer \== before then do
       if wasTyping = 0 | typing = 0 then do
-        call storerevision id,revision[id],before,oldpoint
-        if saved[id] > revision[id] then saved[id] = -1
-        revision[id] = revision[id]+1
-        newest[id] = revision[id]
-        oldest[id] = max(oldest[id],revision[id]-150)
+        call checkpoint id,before,oldpoint
       end
       if keepMark = 0 then mark = ""
       rebuild = 1
