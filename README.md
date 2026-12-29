@@ -488,11 +488,14 @@ cmake -S tools/windows -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release `
   "-DCRXCURSES_SOURCE_DIR=$PWD/build/crxcurses-work"
 cmake --build build-win
 ctest --test-dir build-win --output-on-failure
-.\build-win\nx2.exe --profile eos2.pro scratch.sim
+.\build-win\nx2.exe scratch.sim
 ```
 
 Keep the output directory directly under the project root. The launcher
 locates the shared keyword tables, profiles, help and X macros there.
+Windows uses the same profile lookup as macOS. To try EOS2 keys with
+syntax highlighting on a black background, run
+`.\build-win\nx2.exe --profile windows/nx2.pro scratch.sim`.
 Use `--no-profile` to skip the personal profile. The smoke test opens a
 private console, edits a CRLF file with spaces in its name, runs `xupper`,
 saves, quits and checks the resulting bytes.

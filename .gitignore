@@ -1,5 +1,8 @@
 /orig/
 /build/
+/build-win/
+/build-nx2/
+/build-console/
 .DS_Store
 
 /windows/bin/

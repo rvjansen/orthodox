@@ -50,11 +50,15 @@ static short pair_for(int bg, int fg) {
     static const int pc[] = {0,4,2,6,1,5,3,7,8,12,10,14,9,13,11,15};
     if (!colours) return 0;
     int ink = fg < 0 ? 15 : pc[fg];
-    if (extended_colours && (fg == 10 || fg == 11)) ink = fg == 10 ? 120 : 51;
-    int paper = bg < 0 ? (extended_colours ? 18 : COLOR_BLUE) : pc[bg];
+    static const short vivid[] = {244,111,120,87,210,213,227,231};
+    if (extended_colours && fg >= 8) ink = vivid[fg-8];
     for (int i = 11; i < next_pair; ++i)
         if (pairs[i] == (bg+1)*17+fg+1) return i;
     if (next_pair >= COLOR_PAIRS || next_pair >= 256) return 1;
+    /* Unspecified syntax backgrounds inherit the active DATA colour. */
+    short unused, paper = COLOR_BLUE;
+    if (bg < 0) pair_content(1,&unused,&paper);
+    else paper = pc[bg];
     if (init_pair(next_pair, ink % COLORS, paper % COLORS) == ERR) return 1;
     pairs[next_pair] = (bg+1)*17+fg+1;
     return next_pair++;
@@ -255,8 +259,16 @@ PROCEDURE(gutter) {
 PROCEDURE(set_style) {
     int n = GETINT(ARG0);
     if (n > 7 && n <= 10 && (!colours || n >= COLOR_PAIRS)) n = 4;
-    if (n >= 1 && n <= 10)
-        attrset((colours ? COLOR_PAIR(n) : (n==2 || n==4 ? A_REVERSE : 0)) | (!colours || bright[n] ? A_BOLD : 0));
+    if (n >= 1 && n <= 10) {
+        attr_t attr = (!colours || bright[n] ? A_BOLD : 0);
+        /* paint leaves the last cell blank to avoid wrapping at the corner. */
+        if (n != 1 && getcurx(stdscr) == 0) {
+            int y = getcury(stdscr);
+            mvchgat(y,COLS-1,1,attr,colours ? n : 0,NULL);
+            move(y,0);
+        }
+        attrset((colours ? COLOR_PAIR(n) : (n==2 || n==4 ? A_REVERSE : 0)) | attr);
+    }
     RESETSIGNAL
 }
 
