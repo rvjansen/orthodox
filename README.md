@@ -1,6 +1,6 @@
 # nepm — new EPM
 
-A macOS prototype inspired by OS/2 EPM. The command processor lives in
+A graphical editor inspired by OS/2 EPM. The command processor lives in
 `nepm.rexx`. Swift and AppKit provide native document windows, text editing,
 undo, file panels and highlighting. Each command runs in a fresh cREXX VM.
 
@@ -8,7 +8,8 @@ undo, file panels and highlighting. Each command runs in a fresh cREXX VM.
 
 For the terminal editor, see [Linux](#building-nx2-on-linux) or
 [Windows](#building-nx2-on-windows) build instructions.
-The graphical nepm app uses macOS AppKit.
+The original graphical nepm app uses macOS AppKit. See the
+[GTK4 and WinUI 3 prototypes](#gtk4-and-winui-3-prototypes) for other platforms.
 
 Install the Xcode command line tools, Ninja 1.10 or later and CMake. Put
 a matching set of cREXX `rxc`, `rxas`, `rxvm` and `rxvme` tools on PATH.
@@ -66,6 +67,52 @@ X2 macros require a recent macOS cREXX build with `libcrexxsaa.dylib`,
 `library.rxbin`, `llcdynamic` and Classic host support beside `rxvm`.
 The original Make targets remain available, including `make run`, `make nx2`,
 `make test`, `make test-nx2` and `make smoke`.
+
+## GTK4 and WinUI 3 prototypes
+
+Both hosts open one window per document. Use the toolbar to edit UTF-8
+files even without cREXX. With matching `rxc`, `rxas` and `rxvm` on PATH,
+compile the shared command processor as shown below. Enter commands in
+the bottom field and press Enter. Try `e My File.txt`, `f some text`,
+`g 12`, `upper`, `s`, `new`, `n`, `p` and `q`. Relative paths start in
+the current document's folder. Find wraps and ignores case. Upper uses
+the selection or current line and runs in the native host.
+
+These first versions lack syntax palettes, profiles, LINK and external
+macros. Windows normalizes mixed line endings on save. The editing guide
+below describes the macOS app.
+
+### Linux graphical editor
+
+Use GTK 4.10 or later and PyGObject. From the repository on Ubuntu 24.04
+run
+
+```sh
+sudo apt install python3-gi gir1.2-gtk-4.0 make
+make build/nepm.rxbin
+/usr/bin/python3 linux/nepm.py
+```
+
+With `xvfb` and `xauth` installed, run
+`xvfb-run -a /usr/bin/python3 linux/smoke.py` for a headless editing check.
+
+### Windows graphical editor
+
+Use x64 Windows, the .NET 8 SDK and Visual Studio 2022 with Windows SDK
+and WinUI development tools. In PowerShell from the repository run
+
+```powershell
+New-Item -ItemType Directory -Force build
+Copy-Item nepm.rexx build
+Push-Location build
+rxc nepm.rexx
+rxas nepm.rxas
+Pop-Location
+dotnet run --project windows/Nepm.csproj -p:Platform=x64
+```
+
+The unpackaged project copies `build/nepm.rxbin` beside the executable
+when present. Rebuild after changing the command processor.
 
 ## Editing
 
