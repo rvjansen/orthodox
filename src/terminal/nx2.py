@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import textwrap
 import unicodedata
 
@@ -161,6 +162,70 @@ def help_lines(page, width=79):
     left,right = HELP_PAGES[page-1]
     a,b = panel("a",left),panel("b",right)
     return [l+" "+r for l,r in zip(a,b)] if paired else a+[" "*size]+b
+
+
+def choose_popup(screen, popup):
+    items = popup["items"]
+    index = popup["selected"]
+    try:
+        while True:
+            height,width = screen.getmaxyx()
+            if height<5 or width<12:
+                return -1
+            rows = min(height-4,popup["rows"],len(items))
+            cols = min(width-4,max(24,popup["cols"]))
+            box = c.newwin(rows+4,cols+4,(height-rows-4)//2,(width-cols-4)//2)
+            box.keypad(True)
+            box.bkgd(" ",DATA)
+            box.box()
+            box.addstr(1,2,clip(popup["title"],0,cols),STATUS)
+            first = max(0,min(index-rows//2,len(items)-rows))
+            for n in range(first,first+rows):
+                label = clip(items[n],0,cols)
+                box.addstr(2+n-first,2,label+" "*(cols-cells(label)),MARK if n==index else DATA)
+            box.addstr(rows+2,2,clip("Enter select  Esc cancel",0,cols),COMMAND)
+            box.move(2+index-first,1)
+            key = box.get_wch()
+            if key=="\x1b":
+                return -1
+            if key in ("\r","\n",c.KEY_ENTER):
+                return index
+            delta = {c.KEY_UP:-1,c.KEY_DOWN:1,c.KEY_PPAGE:-rows,c.KEY_NPAGE:rows,
+                     c.KEY_HOME:-len(items),c.KEY_END:len(items)}.get(key,0)
+            index = min(len(items)-1,max(0,index+delta))
+    finally:
+        screen.touchwin()
+        screen.refresh()
+
+
+def invoke_interactive(args,cwd,data,screen):
+    request = Path(cwd)/"popup.json"
+    with subprocess.Popen(args,cwd=cwd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE,env=dict(os.environ,NEPM_POPUP="1")) as proc:
+        try:
+            deadline = time.monotonic()+30
+            while True:
+                try:
+                    out,err = proc.communicate(data,timeout=.05)
+                    break
+                except subprocess.TimeoutExpired:
+                    data = None
+                    if request.exists():
+                        popup = json.loads(request.read_text())
+                        request.unlink()
+                        choice = choose_popup(screen,popup)
+                        temp = Path(cwd)/"selection.tmp"
+                        temp.write_text(str(choice))
+                        temp.replace(Path(cwd)/"selection")
+                        deadline = time.monotonic()+30
+                    elif time.monotonic()>deadline:
+                        raise ValueError("X macro timed out")
+        except BaseException:
+            proc.kill()
+            raise
+    if proc.returncode:
+        raise ValueError((err or out).decode(errors="replace").strip() or "X macro failed")
+    return out.decode()
 
 
 def invoke(args, cwd, data=b""):
@@ -451,8 +516,12 @@ class Editor:
                              columns[1]-1 if columns else None]
         tools = Path(shutil.which("rxvm") or "rxvm").absolute().parent
         with tempfile.TemporaryDirectory() as tmp:
-            reply = invoke([sys.executable,ROOT/"xhost.py",ROOT,tools,BUILD/"xhost.rxbin"],
-                           tmp,json.dumps(state).encode())
+            args = [sys.executable,ROOT/"xhost.py",ROOT,tools,BUILD/"xhost.rxbin"]
+            data = json.dumps(state).encode()
+            if hasattr(self,"screen"):
+                reply = invoke_interactive(args,tmp,data,self.screen)
+            else:
+                reply = invoke(args,tmp,data)
         edit = json.loads(reply)
         lines = edit["text"].split("\n")
         if lines != b.lines:
@@ -783,6 +852,7 @@ class Editor:
             w.move(h-2,5+offset-shift)
 
     def loop(self,w):
+        self.screen = w
         c.raw()
         c.nonl()
         w.keypad(True)

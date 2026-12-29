@@ -13,7 +13,7 @@ From the project directory run
 
 ```sh
 ninja
-open build/nepm.app
+open -n build/nepm.app
 ./build/nx2 nepm.rexx
 ```
 
@@ -25,6 +25,23 @@ open build/nepm.app
 | `ninja test` | Run both product test suites |
 | `ninja smoke` | Run the standalone AppKit document smoke test |
 | `ninja -t clean` | Remove Ninja outputs. Local compiler and CMake caches can remain. |
+
+### Managing development instances
+
+| Command | Behaviour |
+| --- | --- |
+| `make run` | Build and open a fresh instance, keeping current sessions open |
+| `make stop` | Request a normal Quit from each running nepm app in this checkout |
+| `make restart` | Wait for Quit to succeed, then run `make run` |
+
+These commands target the app in `build/nepm.app` and the standalone
+`build/check` executable. Other checkouts and nx2 stay open. Respond to
+any save prompts. If an instance remains open after 60 seconds, including
+when you cancel Quit, the command fails without forcing it to exit or
+launching a replacement.
+
+Choose **nepm → About nepm** to see when that executable was compiled
+in UTC. The timestamp stays with the running instance across rebuilds.
 
 To use nx2 from any directory, add the build directory to your shell PATH.
 
@@ -46,7 +63,33 @@ The original Make targets remain available, including `make run`, `make nx2`,
 
 ## Editing
 
-Each window has File, Edit, Search, View, Macro, Window and Help drop-down menus. The toolbar provides file, clipboard, search, macro and file navigation actions. Hover over an icon for its name. Use Help → nepm Commands for a quick reference.
+Use **View → Appearance** to select **Follow System** (the default),
+**Light** or **Dark**. The choice applies to all nepm windows and persists
+across launches. **View → Toggle Syntax Colours** controls highlighting
+separately.
+
+**View → Syntax Palette** selects EPM (the default), LPEX Default,
+LPEX Black, LPEX Gray or LPEX Indigo across all nepm windows. nepm
+remembers the choice. The four LPEX palettes use the original 16 RGB
+entries from VisualAge for C++ 4.0 for OS/2. Their editor backgrounds,
+text and caret colours stay fixed when the macOS appearance changes.
+Select EPM to return to adaptive colours and the profile settings.
+
+LPEX uses nepm’s existing keyword tables and optional DSLSH parser.
+Recognised tokens follow the classic language profiles where possible,
+including underlined REXX labels and C preprocessor directives. Token
+classification can differ from IBM's parsers. The palettes are built in
+and require no VisualAge installation.
+
+Uncheck **View → Show OS/2 Menu Row** to use just the macOS menu bar.
+Check it again to restore the row in every editor window. The row is
+shown by default and nepm remembers the setting across launches.
+
+In the OS/2 row, click a heading to open its menu, then move the pointer
+across other headings to switch menus. Press Escape to dismiss the menu.
+The macOS menu bar and toolbar remain available in either mode.
+
+The toolbar provides file, clipboard, search, macro and file navigation actions. Hover over an icon for its name. Use Help → nepm Commands for a quick reference.
 
 Press Escape to enter the command field. Return runs a command, Escape returns
 to the text, and the arrow keys recall previous commands.
@@ -132,11 +175,37 @@ Try these on a scratch file. The copies in `xmacros/` work without the archive.
 | Command | Result |
 | --- | --- |
 | `underl 0` | Underline a heading with equals signs |
+| `longest` | Move to the first longest line and report its length |
+| `noblanks` | Remove empty and spaces-only lines |
+| `today` | Insert MM/DD/YY and keep the cursor at the start of the date |
+| `date iso` | Insert YYYY-MM-DD. Also accepts REXX date codes, short (MM/DD/YYYY), long and full |
+| `copydown` | Copy the top row of a block mark over the rows below it |
+| `fillblck` | Tile a block mark using the rectangle from its upper left corner through the cursor |
 | `back` | Backspace, joining to the previous line in column one |
 | `rc top` | Execute TOP and report its return code |
 | `m2f 1.88` | Insert a conversion from metres to feet and inches |
 | `say 3+4` | Display the calculation in the message area |
 | `sayin 4*5` | Insert the result into the text |
+
+Try `chooser red green blue --t Pick a colour` to insert one item.
+In nepm, choose from the menu and press OK. In nx2, use the arrow keys,
+Home, End or Page Up/Down and press Enter. Escape cancels. This version
+of chooser accepts a static list of words and an optional title.
+
+X2 macros can use `WINDOW rows cols maxlines title`, add entries such as
+`'WINLINE Green\nSETRESULT green'`, optionally set the initial row with
+`WINSELECT 2`, then call `WINWAIT`. On selection, the row command runs
+and the macro resumes with RC 0. Escape returns RC 17. Check RC before
+using RESULT. Without WINWAIT, the editor shows the list on macro exit.
+Use WINCLEAR to discard a pending list. Colour codes and selection
+shortcuts are ignored.
+
+For multi-row blocks in nx2, use `mark block` at each opposite corner.
+For `fillblck`, then move to the bottom right of the pattern before running it.
+Bare `date` uses cREXX `DATE()` (d Mon yyyy). Both `date` and `today`
+accept Classic codes B, D, E, M, N, O, S, U and W. For example, `today e`
+inserts DD/MM/YY and `date u` inserts MM/DD/YY. Classic uses fixed formats
+independent of system regional settings.
 
 In nx2, mark two lines containing 2 and 4 with `mark line` on each,
 move to a blank line, then type `sum`. You can also use `avg`, `median` or `sdev`. Each macro calls
@@ -146,14 +215,14 @@ move to a blank line, then type `sum`. You can also use `avg`, `median` or `sdev
 initial address environment. The shared `xhost.py` adapter registers X
 through libcrexxsaa. The macro receives its argument string, command RCs
 and EXTRACT stems in its active REXX variable pool. Supported stems include
-CURLINE, CURSOR, LINE n, LINETEXT, SIZE, FILENAME, MARK and MARKTEXT.
-Editor commands include KEYIN, REPLACE, INPUT, JOIN, BACKSPACE, MSG,
+CURLINE, CURSOR, LINE n, LINETEXT, SIZE, FILENAME, MARK, MARKTEXT and INSERT (always on).
+Editor commands include KEYIN, REPLACE, INPUT, DELETE 1, JOIN, BACKSPACE, MSG,
 cursor movement, basic marking and nested MACRO. Unsupported commands
 abort the edit. A successful text change is applied as one editor edit.
 
 This is partial X2 compatibility. Screen and visibility fields are approximate.
 nepm exposes a single-line selection as a block and multiline selections as
-line marks. It returns a caret after execution. X2 popups, line hooks,
+line marks. It returns a caret after execution. Popup keyboard interception (WINWAIT GETKEY), line hooks,
 OS/2 services, .CMD execution and full file-ring control are unsupported.
 Only run trusted macros. They run as your user, and discarding a failed
 buffer edit cannot reverse external side effects.
@@ -197,6 +266,33 @@ Linking discovers commands without validating their bodies. Unsupported
 statements encountered at execution report a source line and discard pending
 edits. This subset does not implement compiled .EX files, defproc, startup
 hooks, loops, key definitions, marks, PM calls or the full EPM command set.
+
+### Custom menus in nepm
+
+Choose **Macro → Run Macro…** and open [tools.e](macros/tools.e).
+The new **Tools** menu offers **Insert ISO Date** and **Longest Line**.
+**Macro → Hide Tools** restores the default set. If you use **Link E Commands…**
+instead, enter `toolsmenu` to install it after linking.
+
+```rexx
+defc mymenu
+   buildsubmenu 'mine', 10, 'Tools', '', 0, 0
+   buildmenuitem 'mine', 10, 1001, 'Insert ISO Date', 'date iso', 0, 0
+   showmenu 'mine'
+```
+
+The first argument names a set of additions. `showmenu` activates one set
+across the application's menu bar and document windows until you switch
+sets or quit. Use an existing title such as `Edit` to extend that menu.
+Reusing a submenu ID within a set or an item ID within a submenu updates
+the entry. Item commands run in the active document, including linked E
+commands. Use style 4 for separators. nepm ignores OS/2 help IDs, other
+styles and mnemonic markers (~).
+
+For cREXX Classic, type `datemenu` to add two entries to **Edit** and
+`resetmenu` to switch back to the default set. See [datemenu.x](xmacros/datemenu.x)
+for the comma-separated `ADDRESS X` syntax. Use double quotes around
+fields containing commas. These commands require the graphical editor.
 
 ## nx2 — full-screen terminal editor
 

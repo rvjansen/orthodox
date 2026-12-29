@@ -308,6 +308,36 @@ struct KeywordSet {
         return true;
     }
 
+    // LPEX FONT indices from the OS/2 language load macros. Keep EPM table
+    // matching and change only how the recognised token classes are drawn.
+    bool lpex=false;
+    void configureLpex() {
+        lpex=true;
+        const bool rexx=mode=="REXX";
+        const bool fortran=mode=="F90" || mode=="FOR";
+        int literal=rexx ? 0 : fortran ? 6 : (mode=="PAS" || mode=="PLI") ? 2 : 5;
+        numbers={-1,fortran ? 1 : mode=="CBL" ? 5 : 4};
+        for (auto *words:{&exact,&folded})
+            for (auto &[word,colour]:*words)
+                colour={-1,9};
+        for (auto &bucket:delimiters)
+            for (auto &rule:bucket) {
+                bool comment=rule.end.empty() || rule.token=="/*";
+                rule.colour={-1,comment ? 3 : literal};
+            }
+        for (auto &bucket:specials)
+            for (auto &rule:bucket) rule.colour={-1,0};
+        for (auto *chars:{&breaks,&ends})
+            for (auto &[ch,colour]:*chars) colour={-1,0};
+        if (mode=="C") charset['#']=true;
+        if (rexx || fortran) {
+            for (char quote:{'\'', '"'}) {
+                auto &rules=delimiters[quote];
+                if (rules.empty()) rules.push_back({string(1,quote),string(1,quote),"",{-1,literal}});
+            }
+        }
+    }
+
     void scan(string_view text, bool utf16) {
         spans.clear();
         // Track the byte and editor offsets together, including uncoloured gaps.
@@ -350,7 +380,13 @@ struct KeywordSet {
                         }
                         end+=r.end.size();
                     }
-                    emit(base+i,base+end,r.colour);
+                    auto colour=r.colour;
+                    if (lpex && mode=="REXX" && (ch=='\'' || ch=='"') && end<n &&
+                        (s[end]=='x' || s[end]=='X') && (end+1==n || !charset[(unsigned char)s[end+1]])) {
+                        ++end;
+                        colour=numbers;
+                    }
+                    emit(base+i,base+end,colour);
                     i=end;
                     break;
                 }
@@ -379,6 +415,16 @@ struct KeywordSet {
                 if (it!=exact.end()) c=it->second;
                 else if (auto f=folded.find(upper(word));f!=folded.end()) c=f->second;
                 else if (word.find_first_not_of("0123456789")==string::npos) c=numbers;
+                if (lpex) {
+                    if (mode=="REXX") {
+                        if (i<n && s[i]==':' && (i+1==n || s[i+1]!=':')) c={LPEX_UNDERLINE,9};
+                        else if (c.fg<0) c={-1,1};
+                    } else if (mode=="C") {
+                        if (word.front()=='#') c={LPEX_UNDERLINE,9};
+                        else if (c.fg==9 && i<n && s[i]=='(' && word!="if" && word!="while"
+                                 && word!="switch" && word!="for" && word!="sizeof") c={-1,1};
+                    } else if (mode=="F90" && c.fg<0) c={-1,2};
+                }
                 size_t finish=i;
                 auto first=breaks.find(word.front()), end=ends.find(word.back());
                 if (first!=breaks.end() && (first->second.bg>=0 || first->second.fg>=0)) {
@@ -396,7 +442,7 @@ struct KeywordSet {
     }
 };
 
-KeywordSet *keywords_open(const char *root,const char *name) {
+static KeywordSet *open_set(const char *root,const char *name,bool lpex) {
     string file=upper(name),dir=root;
     auto dot=file.rfind('.');
     string ext=file.empty()?"CMD":dot==string::npos?"":file.substr(dot+1);
@@ -421,6 +467,12 @@ KeywordSet *keywords_open(const char *root,const char *name) {
     profile.read(dir+"/nepm.pro",ext);
     if (auto home=getenv("HOME")) profile.read(string(home)+"/.nepm.pro",ext);
     if (profile.backend=="OFF") return nullptr;
+    if (lpex) {
+        profile.palette={{"COMMENT",{-1,3}},{"STRING",{-1,0}},{"NUMBER",{-1,4}},
+                         {"KEYWORD",{-1,9}},{"DIRECTIVE",{LPEX_UNDERLINE,9}},{"OPERATOR",{-1,0}},
+                         {"FUNCTION",{-1,1}},{"TYPE",{-1,9}},{"CONSTANT",{-1,4}},
+                         {"IDENTIFIER",{-1,1}},{"LABEL",{LPEX_UNDERLINE,9}},{"ERROR",{12,15}}};
+    }
     auto set=new KeywordSet;
     set->dsl=profile.backend=="DSLSH";
 #ifdef HAVE_DSLSH
@@ -447,6 +499,7 @@ KeywordSet *keywords_open(const char *root,const char *name) {
         if (!set->hasCharset)
             for (unsigned char ch:string("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789"))
                 set->charset[ch]=true;
+        if (lpex) set->configureLpex();
         for (auto rules:{&set->delimiters,&set->specials})
             for (auto &bucket:*rules)
                 stable_sort(bucket.begin(),bucket.end(),[](auto &a,auto &b){return a.token.size()>b.token.size();});
@@ -459,6 +512,8 @@ KeywordSet *keywords_open(const char *root,const char *name) {
     delete set;
     return nullptr;
 }
+KeywordSet *keywords_open(const char *root,const char *name) { return open_set(root,name,false); }
+KeywordSet *keywords_open_lpex(const char *root,const char *name) { return open_set(root,name,true); }
 int keywords_status(KeywordSet *set) {
     if (!set || !set->dsl) return 0;
 #ifdef HAVE_DSLSH

@@ -57,6 +57,7 @@ final class EBuffer {
     var row: Int
     var col: Int
     var message = ""
+    var menuOperations = [[String]]()
     var vars: [String:String]
     let argument: String
     let separator: String
@@ -198,6 +199,23 @@ final class EBuffer {
                         guard !op.hasPrefix(".") else { throw Failure("Unsupported field \(op)") }
                         vars[op] = value
                     }
+                    continue
+                }
+                if ["buildsubmenu","buildmenuitem","showmenu"].contains(op) {
+                    var fields = [op], expression = [String]()
+                    var nesting = 0
+                    for token in args + [","] {
+                        if token == "," && nesting == 0 {
+                            fields.append(expression == ["\\","0"] ? "" : try evaluate(expression))
+                            expression.removeAll()
+                        } else {
+                            if token == "(" { nesting += 1 }
+                            if token == ")" { nesting -= 1 }
+                            expression.append(token)
+                        }
+                    }
+                    guard nesting == 0 else { throw Failure("Unbalanced menu expression") }
+                    menuOperations.append(fields)
                     continue
                 }
                 var depth = 0, target = row

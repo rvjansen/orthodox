@@ -14,13 +14,13 @@ endif
 all: $(app)/MacOS/nepm $(res)/nepm.rxbin $(res)/upper.rxbin $(res)/xhost.rxbin
 	codesign --force --sign - build/nepm.app
 
-$(app)/MacOS/nepm: main.swift EPM.swift $(syntax_objects) Info.plist Makefile
+$(app)/MacOS/nepm: main.swift EPM.swift $(syntax_objects) Info.plist Makefile tools/compile-nepm.sh
 	mkdir -p $(app)/MacOS $(res)
 	cp Info.plist $(app)/
 	printf '%s' "$(bin)" > $(res)/toolpath
 	printf '%s' "$(CURDIR)" > $(res)/projectpath
 	command -v python3 > $(res)/pythonpath
-	swiftc -module-cache-path build/cache -import-objc-header keywords.h main.swift EPM.swift $(syntax_objects) -lc++ -o $@
+	sh tools/compile-nepm.sh -module-cache-path build/cache -import-objc-header keywords.h main.swift EPM.swift $(syntax_objects) -lc++ -o $@
 
 vpath %.rexx macros
 $(res)/%.rxbin: build/%.rxbin
@@ -29,15 +29,22 @@ $(res)/%.rxbin: build/%.rxbin
 
 .SECONDARY: build/nepm.rxbin build/upper.rxbin build/xhost.rxbin
 
+.PHONY: run stop restart
+stop:
+	swift -module-cache-path build/cache tools/stop-nepm.swift
+
+restart: stop
+	$(MAKE) run
+
 run: all
-	open build/nepm.app || $(MAKE) standalone
+	open -n build/nepm.app || $(MAKE) standalone
 
 test: all
 	$(app)/MacOS/nepm --test
 
 smoke: all
 	cp $(res)/*path $(res)/*.rxbin build/
-	swiftc -module-cache-path build/cache -import-objc-header keywords.h main.swift EPM.swift $(syntax_objects) -lc++ -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Info.plist -o build/check
+	sh tools/compile-nepm.sh -module-cache-path build/cache -import-objc-header keywords.h main.swift EPM.swift $(syntax_objects) -lc++ -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Info.plist -o build/check
 	build/check --smoke
 
 standalone: smoke

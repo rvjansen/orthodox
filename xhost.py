@@ -1,10 +1,12 @@
 """One isolated cREXX invocation. Only the returned edit is committed."""
 import ctypes as c
+import csv
 import json
 import os
 from pathlib import Path
 import re
 import sys
+import time
 import subprocess
 
 
@@ -84,6 +86,9 @@ class Document:
         self.final = len(self.lines)>1 and self.lines[-1]==""
         if self.final:
             self.lines.pop()
+        self.popup = None
+        self.supports_menus = state.get("supportsMenus",False)
+        self.menu_operations = state.get("menuOperations",[])
         self.filename = state["filename"]
         self.message = state.get("message","")
         self.depth = state.get("depth",0)
@@ -113,10 +118,14 @@ class Document:
         text = self.eol.join(self.lines)+(self.eol if self.final else "")
         prefix = self.eol.join(self.lines[:self.y]+[self.lines[self.y][:self.x]])
         return dict(text=text,row=self.y,col=self.x,offset=len(prefix.encode("utf-16-le"))//2,
-                    message=self.message,mark=self.mark)
+                    message=self.message,mark=self.mark,menuOperations=self.menu_operations)
 
     def extract(self,name):
         line = self.lines[self.y]
+        if name=="ESCAPE":
+            return ["\x1b"]
+        if name=="INSERT":
+            return [1]  # KEYIN always inserts.
         if name=="LASTMSG":
             return [self.message]
         if name=="CMDLINE":
@@ -141,13 +150,86 @@ class Document:
             return rows if l is None else [s[l:r+1] for s in rows]
         raise ValueError("Unsupported EXTRACT /"+name+"/")
 
+    def show_popup(self,setvar):
+        popup = self.popup
+        self.popup = None
+        if not popup or not popup["items"]:
+            return 21
+        if not os.environ.get("NEPM_POPUP"):
+            raise ValueError("Popup requires an interactive editor")
+        # Each invocation runs in a private directory shared with its editor.
+        request = Path("popup.json")
+        answer = Path("selection")
+        staging = Path("popup.tmp")
+        staging.write_text(json.dumps(popup))
+        staging.replace(request)
+        parent = os.getppid()
+        while not answer.exists():
+            if os.getppid()!=parent:
+                raise ValueError("Editor closed during popup")
+            time.sleep(.04)
+        index = int(answer.read_text())
+        answer.unlink()
+        if setvar:
+            setvar("WINWAIT.0",1)
+            setvar("WINWAIT.1","ESCAPE" if index==-1 else "ENTER")
+        if index==-1:
+            return 17
+        if not 0<=index<len(self.actions):
+            raise ValueError("Invalid popup selection")
+        action = self.actions[index]
+        if action.strip():
+            self.command(action,setvar)
+        return 0
+
     def command(self,text,setvar):
         op,_,arg = text.lstrip().partition(" ")
         op = op.upper()
         if op=="COMMAND":
             return self.command(arg,setvar)
         line = self.lines[self.y]
-        if op=="EXTRACT":
+        if op in ("BUILDSUBMENU","BUILDMENUITEM","SHOWMENU"):
+            if not self.supports_menus:
+                raise ValueError("Menu commands require the nepm app")
+            fields = next(csv.reader([arg],skipinitialspace=True,strict=True))
+            self.menu_operations.append([op.lower(),*[value.strip() for value in fields]])
+        elif op=="WINCLEAR" or (op=="WINDOW" and arg.strip().upper()=="_RESET"):
+            self.popup = None
+        elif op=="WINDOW":
+            fields = arg.split(None,3)
+            if len(fields)<3 or not all(n.isdecimal() and int(n)>0 for n in fields[:3]):
+                return -6
+            rows,cols,self.capacity = map(int,fields[:3])
+            self.popup = dict(title=fields[3] if len(fields)>3 else "",rows=min(rows,1000),
+                              cols=min(cols,1000),items=[],selected=0)
+            self.actions = []
+        elif op=="WINLINE":
+            if not self.popup:
+                return 21
+            if len(self.actions)>=self.capacity:
+                return -6
+            # Protect doubled backslashes before splitting the literal \n delimiter.
+            label,_,action = arg.replace("\\\\","\0").partition("\\n")
+            label = re.sub(r"\x1b[BEST]","",label.replace("\0","\\"))
+            self.popup["items"].append(label.rstrip())
+            self.actions.append(action.replace("\0","\\"))
+        elif op=="WINSELECT":
+            if not self.popup:
+                return 21
+            if arg.strip() and not arg.strip().isdigit():
+                return -6
+            n = int(arg.strip() or len(self.actions))
+            self.popup["selected"] = max(0,min(n,len(self.actions))-1)
+        elif op=="WINWAIT":
+            if arg.strip():
+                raise ValueError("WINWAIT GETKEY is unsupported")
+            return self.show_popup(setvar)
+        elif op=="SETRESULT":
+            if setvar:
+                setvar("RESULT",arg)
+        elif op=="REFRESH":
+            return 0
+        elif op=="EXTRACT":
             name = arg.strip().strip("/").upper()
             match = re.fullmatch(r"LINE(?:\s+(\d+))?",name)
             if match:
@@ -165,9 +247,9 @@ class Document:
             # Use a fresh VM for nested invocations. The SAA callback is not reentrant.
             state = self.output()
             state.pop("offset")
-            state.update(filename=self.filename,spec=arg,depth=self.depth+1)
+            state.update(filename=self.filename,spec=arg,depth=self.depth+1,supportsMenus=self.supports_menus)
             nested = subprocess.run([sys.executable,*sys.argv],input=json.dumps(state),
-                                    capture_output=True,text=True,timeout=20)
+                                    capture_output=True,text=True,timeout=None if os.environ.get("NEPM_POPUP") else 20)
             if nested.returncode:
                 raise ValueError(nested.stderr.strip() or "Nested X macro failed")
             reply = json.loads(nested.stdout)
@@ -179,6 +261,13 @@ class Document:
             self.message = arg
         elif op=="REPLACE":
             self.lines[self.y] = arg
+        elif op=="DELETE" and arg.strip() in ("","1"):
+            self.lines.pop(self.y)
+            if not self.lines:
+                self.lines = [""]
+                self.final = False
+            self.y = min(self.y,len(self.lines)-1)
+            self.mark = None
         elif op=="INPUT":
             self.lines.insert(self.y+1,arg)
             self.mark = None
@@ -206,7 +295,9 @@ class Document:
                 return 0
             if fields in (["EOL"],["EOL","STAY"]):
                 self.x = len(line)
-            elif len(fields)==2:
+            elif len(fields) in (1,2):
+                if len(fields)==1:
+                    fields.append("+0")
                 def coord(old,s):
                     return old+int(s) if s.startswith(("+","-")) else int(s)-1
                 y,x = coord(self.y,fields[0]),coord(self.x,fields[1])
@@ -264,6 +355,8 @@ if __name__=="__main__":
         source,arg = resolve(settings["spec"],root)
         doc = Document(settings)
         run_classic(binary,tools,source,arg,doc)
+        if doc.popup:
+            doc.show_popup(None)
         json.dump(doc.output(),reply)
         reply.close()
     except Exception as problem:

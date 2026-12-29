@@ -6,6 +6,42 @@ struct Failure: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
+struct XPopup: Decodable {
+    let title: String
+    let items: [String]
+    let selected: Int
+    let cols: Int
+
+    func choose() -> Int {
+        let alert = NSAlert()
+        alert.messageText = title.isEmpty ? "Make a selection" : title
+        let menu = NSPopUpButton(frame:NSRect(x:0,y:0,width:min(560,max(260,cols*8)),height:28))
+        for item in items {
+            menu.menu?.addItem(withTitle:item,action:nil,keyEquivalent:"")
+        }
+        menu.selectItem(at:selected)
+        alert.accessoryView = menu
+        alert.addButton(withTitle:"OK")
+        alert.addButton(withTitle:"Cancel")
+        alert.window.initialFirstResponder = menu
+        return alert.runModal() == .alertFirstButtonReturn ? menu.indexOfSelectedItem : -1
+    }
+}
+
+func waitForXHost(_ process: Process, in directory: URL) throws {
+    let request = directory.appendingPathComponent("popup.json")
+    let answer = directory.appendingPathComponent("selection")
+    while process.isRunning {
+        if FileManager.default.fileExists(atPath:request.path) {
+            let popup = try JSONDecoder().decode(XPopup.self,from:Data(contentsOf:request))
+            try FileManager.default.removeItem(at:request)
+            let index = Thread.isMainThread ? popup.choose() : DispatchQueue.main.sync { popup.choose() }
+            try Data(String(index).utf8).write(to:answer,options:.atomic)
+        }
+        Thread.sleep(forTimeInterval:0.04)
+    }
+}
+
 // Separate files keep large macro inputs and diagnostics out of argv and pipes.
 func run(_ program: String, _ args: [String], input: String = "") throws -> String {
     let fm = FileManager.default
@@ -23,7 +59,19 @@ func run(_ program: String, _ args: [String], input: String = "") throws -> Stri
         p.standardInput = try FileHandle(forReadingFrom: paths[0])
         p.standardOutput = try FileHandle(forWritingTo: paths[1])
         p.standardError = try FileHandle(forWritingTo: paths[2])
+        if program == "xhost" {
+            var environment = ProcessInfo.processInfo.environment
+            environment["NEPM_POPUP"] = "1"
+            p.environment = environment
+        }
         try p.run()
+        if program == "xhost" {
+            do { try waitForXHost(p,in:dir) }
+            catch {
+                if p.isRunning { p.terminate() }
+                throw error
+            }
+        }
         p.waitUntilExit()
         let out = try String(contentsOf: paths[1], encoding: .utf8)
         if p.terminationStatus != 0 {
@@ -52,10 +100,11 @@ struct XEdit: Decodable {
     let text: String
     let offset: Int
     let message: String
+    let menuOperations: [[String]]?
 }
 
 func xMacro(_ spec: String, text: String, range: NSRange, filename: String) throws -> XEdit {
-    let state: [String:Any] = ["spec":spec,"text":text,"offset":range.location,
+    let state: [String:Any] = ["supportsMenus":true,"spec":spec,"text":text,"offset":range.location,
                                "length":range.length,"filename":filename]
     let input = try JSONSerialization.data(withJSONObject:state)
     let reply = try run("xhost",[],input:String(decoding:input,as:UTF8.self))
@@ -87,10 +136,61 @@ func transform(_ name: String, _ source: String) throws -> String {
 private let epmPalette: [NSColor] = [
     0x000000, 0x000080, 0x008000, 0x008080, 0x800000, 0x800080, 0x805000, 0xc0c0c0,
     0x808080, 0x4070ff, 0x50e050, 0x40e0e0, 0xff5050, 0xef50ef, 0xffff00, 0xffffff
-].map { rgb in
+].map(paletteColor)
+
+private func paletteColor(_ rgb: Int) -> NSColor {
     NSColor(srgbRed:CGFloat(rgb >> 16)/255, green:CGFloat((rgb >> 8) & 255)/255,
             blue:CGFloat(rgb & 255)/255, alpha:1)
 }
+// VisualAge for C++ 4.0 for OS/2, VACPP/MACROS/PALETTES in FONT index order.
+private let lpexPalettes: [(String,[NSColor])] = [
+    ("Default", [
+        0x000000, 0x0000aa, 0x009200, 0x0092aa, 0x800000, 0xaa00aa, 0x808000, 0xcccccc,
+        0x838383, 0x0000ff, 0x00ff00, 0x00ffff, 0xff0000, 0xff00ff, 0xffff00, 0xffffff
+    ].map(paletteColor)),
+    ("Black", [
+        0x5fbe00, 0xff8c00, 0xffc8d7, 0xc800ff, 0x00ffff, 0xffffa0, 0xffffff, 0xb4ffff,
+        0x0affa0, 0x50a0ff, 0x00ffff, 0xffc382, 0xffff00, 0xff00ff, 0xff0000, 0x000000
+    ].map(paletteColor)),
+    ("Gray", [
+        0x000000, 0xaf4b4b, 0x646464, 0xe10000, 0xa57341, 0x006e00, 0xfafafa, 0x50a0ff,
+        0x009600, 0x4b4bff, 0x9650f0, 0xafafaf, 0x009696, 0xff00ff, 0xff9696, 0xdcdcdc
+    ].map(paletteColor)),
+    ("Indigo", [
+        0xe1e1fa, 0x00ff00, 0xff0064, 0x00c8c8, 0xff00ff, 0xffff00, 0x647d00, 0x646464,
+        0xf0f0f0, 0x00ff00, 0x006464, 0x00c8c8, 0xff0000, 0xff9696, 0x000000, 0x4600a0
+    ].map(paletteColor)),
+]
+
+private final class PaletteController: NSObject {
+    let menu = NSMenu(title:"Syntax Palette")
+    let defaults: UserDefaults
+    private let key = "SyntaxPalette"
+    private(set) var colors: [NSColor]?
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        super.init()
+        for title in ["EPM"] + lpexPalettes.map({ "LPEX " + $0.0 }) {
+            menu.addItem(withTitle:title,action:#selector(selectPalette(_:)),keyEquivalent:"").target = self
+        }
+        restore()
+    }
+
+    func restore() {
+        let saved = defaults.string(forKey:key)
+        let index = menu.items.firstIndex { $0.title == saved } ?? 0
+        colors = index == 0 ? nil : lpexPalettes[index-1].1
+        for (i,item) in menu.items.enumerated() { item.state = i == index ? .on : .off }
+    }
+
+    @objc func selectPalette(_ sender: NSMenuItem) {
+        defaults.set(sender.title,forKey:key)
+        restore()
+        for case let editor as Editor in NSDocumentController.shared.documents { editor.highlight() }
+    }
+}
+
 private let projectRoot: String = {
     if let home = ProcessInfo.processInfo.environment["NEPMHOME"], !home.isEmpty {
         return URL(fileURLWithPath:(home as NSString).expandingTildeInPath).standardizedFileURL.path
@@ -100,12 +200,14 @@ private let projectRoot: String = {
 }()
 
 private final class Syntax {
+    private var appliedPalette: [NSColor]?
     var definitions: OpaquePointer?
     var name: String?
+    private var parsed = false
     var state: Int32 { keywords_status(definitions) }
     var mode: String {
         switch state {
-        case 1: return "DSLSH…"
+        case 1: return parsed ? "DSLSH" : "DSLSH…"
         case 2: return "DSLSH"
         case -1: return "EPM fallback"
         default: return String(cString:keywords_mode(definitions))
@@ -119,6 +221,16 @@ private final class Syntax {
         let range = NSRange(location:0,length:text.utf16.count)
         layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange:range)
         layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange:range)
+        let palette = paletteController.colors
+        if appliedPalette != palette {
+            if (appliedPalette == nil) != (palette == nil) { name = nil }
+            appliedPalette = palette
+            view.backgroundColor = palette?[15] ?? .textBackgroundColor
+            view.textColor = palette?[0] ?? .textColor
+            view.insertionPointColor = palette?[0] ?? .textColor
+            view.enclosingScrollView?.backgroundColor = view.backgroundColor
+        }
+        layout.removeTemporaryAttribute(.underlineStyle, forCharacterRange:range)
         if !enabled {
             keywords_close(definitions)
             definitions = nil
@@ -126,34 +238,201 @@ private final class Syntax {
             return
         }
         if name != filename {
+            parsed = false
             keywords_close(definitions)
-            definitions = keywords_open(projectRoot,filename)
+            definitions = palette == nil ? keywords_open(projectRoot,filename)
+                                         : keywords_open_lpex(projectRoot,filename)
             name = filename
         }
         guard let definitions else { return }
         var count = 0
         let spans = text.withCString { keywords_scan(definitions,$0,text.utf8.count,1,&count) }
+        if state == 2 { parsed = true }
         let dark = view.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
         for span in UnsafeBufferPointer(start:spans,count:count) {
             let r = NSRange(location:span.start,length:span.length)
+            if span.bg == LPEX_UNDERLINE {
+                layout.addTemporaryAttribute(.underlineStyle,value:NSUnderlineStyle.single.rawValue,forCharacterRange:r)
+            }
             if span.bg >= 0 {
-                layout.addTemporaryAttribute(.backgroundColor,value:epmPalette[Int(span.bg)],forCharacterRange:r)
+                layout.addTemporaryAttribute(.backgroundColor,value:(palette ?? epmPalette)[Int(span.bg)],forCharacterRange:r)
             }
             if span.fg >= 0 {
                 let index = Int(span.fg)
                 var ink = index
-                if span.bg < 0 {
+                if palette == nil && span.bg < 0 {
                     if dark && index < 7 { ink += 8 }
                     if !dark && [7,10,11,14,15].contains(index) { ink = index == 7 ? 8 : index-8 }
                 }
-                layout.addTemporaryAttribute(.foregroundColor,value:epmPalette[ink],forCharacterRange:r)
+                layout.addTemporaryAttribute(.foregroundColor,value:(palette ?? epmPalette)[ink],forCharacterRange:r)
             }
         }
     }
 }
 
+// Named EPM menu sets overlay the application's standard menus.
+struct MacroMenus {
+    struct Entry {
+        let id: Int
+        let label: String
+        let command: String
+        let separator: Bool
+    }
+    struct Group {
+        let id: Int
+        var title: String
+        var entries = [Entry]()
+    }
+    var sets: [String:[Group]] = ["default":[]]
+    var active = "default"
+
+    mutating func apply(_ operations: [[String]]) throws {
+        guard !operations.isEmpty else { return }
+        var pending = self
+        for fields in operations { try pending.record(fields) }
+        self = pending
+        render()
+    }
+
+    mutating func record(_ fields: [String]) throws {
+        guard fields.count >= 2, !fields[1].isEmpty else { throw Failure("Expected a menu name") }
+        let name = fields[1].lowercased()
+        if fields[0] == "showmenu" {
+            guard (2...3).contains(fields.count), sets[name] != nil else {
+                throw Failure("Unknown menu set: " + name)
+            }
+            active = name
+            return
+        }
+        guard fields.count >= 4, let id = Int(fields[2]), id > 0 else {
+            throw Failure("Expected a positive submenu ID")
+        }
+        var groups = sets[name] ?? []
+        let index = groups.firstIndex { $0.id == id }
+        switch fields[0] {
+        case "buildsubmenu":
+            let title = fields[3].replacingOccurrences(of:"~",with:"").trimmingCharacters(in:.whitespaces)
+            guard fields.count <= 7, !title.isEmpty, title.lowercased() != "nepm" else {
+                throw Failure("Invalid submenu title or arguments")
+            }
+            if let index { groups[index].title = title }
+            else { groups.append(Group(id:id,title:title)) }
+        case "buildmenuitem":
+            guard let index, (6...8).contains(fields.count), let itemID = Int(fields[3]), itemID > 0 else {
+                throw Failure("Define the submenu first and supply an item ID, label and command")
+            }
+            let separator = fields.count > 6 && fields[6] == "4"
+            let label = fields[4].replacingOccurrences(of:"~",with:"")
+            guard separator || (!label.isEmpty && !fields[5].trimmingCharacters(in:.whitespaces).isEmpty) else {
+                throw Failure("Expected a menu label and command")
+            }
+            let entry = Entry(id:itemID,label:label,command:fields[5],separator:separator)
+            if let i = groups[index].entries.firstIndex(where: { $0.id == itemID }) {
+                groups[index].entries[i] = entry
+            } else { groups[index].entries.append(entry) }
+        default: throw Failure("Unknown menu operation")
+        }
+        sets[name] = groups
+    }
+
+    func render() {
+        let marker = NSUserInterfaceItemIdentifier("nepm.macro")
+        for root in menus.items {
+            if root.identifier == marker { menus.removeItem(root); continue }
+            guard let menu = root.submenu else { continue }
+            for item in menu.items where item.identifier == marker { menu.removeItem(item) }
+        }
+        for group in sets[active] ?? [] {
+            let menu: NSMenu
+            if let existing = menus.items.dropFirst().compactMap(\.submenu).first(where: {
+                $0.title.caseInsensitiveCompare(group.title) == .orderedSame
+            }) {
+                menu = existing
+            } else {
+                menu = NSMenu(title:group.title)
+                let root = NSMenuItem(title:group.title,action:nil,keyEquivalent:"")
+                root.identifier = marker
+                root.submenu = menu
+                menus.insertItem(root,at:menus.numberOfItems-1)
+            }
+            for entry in group.entries {
+                let item = entry.separator ? NSMenuItem.separator() :
+                    NSMenuItem(title:entry.label,action:#selector(Editor.runMenuCommand(_:)),keyEquivalent:"")
+                item.identifier = marker
+                item.representedObject = entry.command
+                menu.addItem(item)
+            }
+        }
+        for doc in NSDocumentController.shared.documents.compactMap({ $0 as? Editor }) {
+            doc.refreshMenuRow()
+        }
+    }
+}
+
+var macroMenus = MacroMenus()
+
+final class MenuRowPreference: NSObject {
+    private let defaults: UserDefaults
+    private let key = "HideOS2MenuRow"
+    let item = NSMenuItem(title:"Show OS/2 Menu Row",action:#selector(toggle(_:)),keyEquivalent:"")
+    var visible: Bool { !defaults.bool(forKey:key) }
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        super.init()
+        item.target = self
+        item.state = visible ? .on : .off
+    }
+
+    @objc func toggle(_ sender: NSMenuItem) {
+        defaults.set(visible,forKey:key)
+        item.state = visible ? .on : .off
+        for case let editor as Editor in NSDocumentController.shared.documents {
+            editor.menuRow.isHidden = !visible
+        }
+    }
+}
+
+final class MenuHeading: NSButton {
+    private var hoverArea: NSTrackingArea?
+    private var hovering = false { didSet { needsDisplay = true } }
+    var menuOpen = false { didSet { needsDisplay = true } }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area = hoverArea { removeTrackingArea(area) }
+        let area = NSTrackingArea(rect:bounds, options:[.activeInKeyWindow,.mouseEnteredAndExited],
+                                  owner:self,userInfo:nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if menuOpen || hovering {
+            NSColor.controlAccentColor.withAlphaComponent(menuOpen ? 0.30 : 0.15).setFill()
+            NSBezierPath(roundedRect:bounds,xRadius:4,yRadius:4).fill()
+        }
+        super.draw(dirtyRect)
+    }
+
+    func finishTracking() {
+        menuOpen = false
+        hovering = window.map { bounds.contains(convert($0.mouseLocationOutsideOfEventStream,from:nil)) } ?? false
+    }
+}
+
+final class EditorTextView: NSTextView {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        (delegate as? Editor)?.highlight()
+    }
+}
+
 @objc(Editor) class Editor: NSDocument, NSTextViewDelegate, NSTextFieldDelegate {
-    let view = NSTextView()
+    let view = EditorTextView()
     let command = NSTextField()
     let status = NSTextField(labelWithString: "")
     var history = [String]()
@@ -172,16 +451,26 @@ private final class Syntax {
     let tools = NSStackView()
     var colours = true
 
-    func buildControls() {
+    @objc func runMenuCommand(_ sender: NSMenuItem) {
+        if let command = sender.representedObject as? String { performCommand(command) }
+    }
+
+    func refreshMenuRow() {
+        for button in menuRow.arrangedSubviews { button.removeFromSuperview() }
+        menuRow.isHidden = !menuRowPreference.visible
         menuRow.spacing = 2
         for item in menus.items.dropFirst() {
             guard let menu = item.submenu else { continue }
-            let button = NSButton(title: menu.title, target: self, action: #selector(dropDown(_:)))
+            let button = MenuHeading(title: menu.title, target: self, action: #selector(dropDown(_:)))
             button.isBordered = false
             button.font = .systemFont(ofSize: 13, weight: .medium)
             button.widthAnchor.constraint(equalToConstant: button.intrinsicContentSize.width + 16).isActive = true
             menuRow.addArrangedSubview(button)
         }
+    }
+
+    func buildControls() {
+        refreshMenuRow()
         let groups = [
             [("New","doc.badge.plus"),("Open…","folder"),("Save","square.and.arrow.down")],
             [("Undo","arrow.uturn.backward"),("Redo","arrow.uturn.forward")],
@@ -219,14 +508,48 @@ private final class Syntax {
         return copy
     }
 
-    @objc func dropDown(_ sender: NSButton) {
-        guard let menu = menus.items.compactMap(\.submenu).first(where: { $0.title == sender.title }) else { return }
-        localMenu(menu).popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
+    func heading(at screenPoint: NSPoint) -> MenuHeading? {
+        guard let window = menuRow.window, !menuRow.isHiddenOrHasHiddenAncestor else { return nil }
+        let point = window.convertPoint(fromScreen:screenPoint)
+        return menuRow.arrangedSubviews.compactMap { $0 as? MenuHeading }.first {
+            $0.bounds.contains($0.convert(point,from:nil))
+        }
+    }
+
+    @objc func dropDown(_ sender: MenuHeading) {
+        trackMenus(from:sender) { NSEvent.mouseLocation }
+    }
+
+    func trackMenus(from sender: MenuHeading, pointer: @escaping () -> NSPoint) {
+        var next: MenuHeading? = sender
+        while let button = next, let window = button.window, !menuRow.isHidden,
+              let source = menus.items.compactMap(\.submenu).first(where: { $0.title == button.title }) {
+            next = nil
+            let popup = localMenu(source)
+            button.menuOpen = true
+            // AppKit runs a nested tracking loop while a popup is open.
+            // End it before presenting the next menu so Escape dismisses the entire session.
+            var last = pointer()
+            let timer = Timer(timeInterval:1.0/60, repeats:true) { [weak self] _ in
+                let point = pointer()
+                guard point != last else { return }
+                last = point
+                guard let other = self?.heading(at:point), other !== button else { return }
+                next = other
+                popup.cancelTrackingWithoutAnimation()
+            }
+            RunLoop.main.add(timer,forMode:.eventTracking)
+            let rect = window.convertToScreen(button.convert(button.bounds,to:nil))
+            let selected = popup.popUp(positioning:nil,at:NSPoint(x:rect.minX,y:rect.minY),in:nil)
+            timer.invalidate()
+            button.finishTracking()
+            if selected { break }
+        }
     }
 
     @objc func tool(_ sender: NSButton) {
         for menu in menus.items.compactMap(\.submenu) {
-            if let item = menu.item(withTitle: sender.title), let action = item.action {
+            if let item = menu.item(withTitle: sender.title), item.representedObject == nil, let action = item.action {
                 NSApp.sendAction(action, to: responds(to: action) ? self : item.target, from: item)
                 return
             }
@@ -266,7 +589,6 @@ private final class Syntax {
     func performCommand(_ request: String) {
         do { try execute(request) } catch { presentError(error) }
     }
-    @objc func uppercaseText(_ sender: Any) { performCommand("upper") }
     @objc func previousFile(_ sender: Any) { performCommand("prev") }
     @objc func nextFile(_ sender: Any) { performCommand("next") }
     @objc func showCommands(_ sender: Any) { command.selectText(nil) }
@@ -292,6 +614,7 @@ private final class Syntax {
     override func makeWindowControllers() {
         let w = NSWindow(contentRect: NSMakeRect(0,0,850,590),
                          styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
+        w.appearance = NSApp.appearance
         addWindowController(NSWindowController(window: w))
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
@@ -410,11 +733,14 @@ private final class Syntax {
         let buffer = try EBuffer(original, offset:view.selectedRange().location,
                                  argument:argument, filename:fileURL?.path ?? displayName)
         try buffer.run(body)
+        try macroMenus.apply(buffer.menuOperations)
         let result = buffer.text
         if original.utf8.elementsEqual(result.utf8) == false {
             view.insertText(result, replacementRange:NSRange(location:0,length:original.utf16.count))
         }
-        let point = NSRange(location:buffer.cursor,length:0)
+        let keepSelection = !buffer.menuOperations.isEmpty && buffer.cursor == view.selectedRange().location
+            && original.utf8.elementsEqual(result.utf8)
+        let point = keepSelection ? view.selectedRange() : NSRange(location:buffer.cursor,length:0)
         view.setSelectedRange(point)
         view.scrollRangeToVisible(point)
         position()
@@ -438,10 +764,13 @@ private final class Syntax {
                     guard self.view.string.utf8.elementsEqual(text.utf8) else {
                         throw Failure("Document changed during macro")
                     }
+                    try macroMenus.apply(edit.menuOperations ?? [])
                     if !edit.text.utf8.elementsEqual(text.utf8) {
                         self.view.insertText(edit.text,replacementRange:NSRange(location:0,length:text.utf16.count))
                     }
-                    let caret = NSRange(location:edit.offset,length:0)
+                    let keepSelection = edit.menuOperations?.isEmpty == false && edit.offset == range.location
+                        && edit.text.utf8.elementsEqual(text.utf8)
+                    let caret = keepSelection ? range : NSRange(location:edit.offset,length:0)
                     self.view.setSelectedRange(caret)
                     self.view.scrollRangeToVisible(caret)
                     self.position()
@@ -587,6 +916,41 @@ if CommandLine.arguments.contains("--test") {
     exit(0)
 }
 
+final class AppearanceController: NSObject {
+    let menu = NSMenu(title: "Appearance")
+    let defaults: UserDefaults
+    private let key = "EditorAppearance"
+    private let modes: [(String, NSAppearance.Name?)] = [
+        ("Follow System", nil), ("Light", .aqua), ("Dark", .darkAqua)
+    ]
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        super.init()
+        for (index, mode) in modes.enumerated() {
+            let item = menu.addItem(withTitle: mode.0, action: #selector(selectMode(_:)), keyEquivalent: "")
+            item.tag = index
+            item.target = self
+        }
+        restore()
+    }
+
+    func restore() {
+        let saved = defaults.string(forKey: key)
+        let index = modes.firstIndex { $0.1?.rawValue == saved } ?? 0
+        NSApp.appearance = modes[index].1.flatMap { NSAppearance(named: $0) }
+        for window in NSApp.windows where window.windowController?.document is Editor {
+            window.appearance = NSApp.appearance
+        }
+        for item in menu.items { item.state = item.tag == index ? .on : .off }
+    }
+
+    @objc func selectMode(_ sender: NSMenuItem) {
+        defaults.set(modes[sender.tag].1?.rawValue, forKey: key)
+        restore()
+    }
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let menus = NSMenu()
@@ -598,12 +962,21 @@ func menu(_ title: String, _ items: [(String,String,String)]) -> NSMenu {
     }
     return m
 }
-_ = menu("nepm",[("Quit nepm","terminate:","q")])
+let applicationMenu = menu("nepm",[("About nepm","showBuildInfo:",""),("Quit nepm","terminate:","q")])
+applicationMenu.insertItem(.separator(), at: 1)
 _ = menu("File",[("New","newDocument:","n"),("Open…","openDocument:","o"),("Close","performClose:","w"),("Save","saveDocument:","s"),("Save As…","saveDocumentAs:","S")])
 _ = menu("Edit",[("Undo","undo:","z"),("Redo","redo:","Z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")])
 _ = menu("Search",[("Find…","findText:","f"),("Go to Line…","goToLine:","l")])
-_ = menu("View",[("Toggle Syntax Colours","toggleColours:",""),("Command Line","showCommands:","/")])
-_ = menu("Macro",[("Run Macro…","runMacro:","R"),("Link E Commands…","linkE:",""),("Uppercase","uppercaseText:","U")])
+let viewMenu = menu("View",[("Toggle Syntax Colours","toggleColours:",""),("Command Line","showCommands:","/")])
+let smokeSuite = "nepm.smoke." + UUID().uuidString
+let appearanceController = AppearanceController(defaults: CommandLine.arguments.contains("--smoke")
+    ? UserDefaults(suiteName: smokeSuite)! : .standard)
+let menuRowPreference = MenuRowPreference(defaults:appearanceController.defaults)
+viewMenu.addItem(menuRowPreference.item)
+viewMenu.addItem(withTitle: "Appearance", action: nil, keyEquivalent: "").submenu = appearanceController.menu
+private let paletteController = PaletteController(defaults:appearanceController.defaults)
+viewMenu.addItem(withTitle:"Syntax Palette",action:nil,keyEquivalent:"").submenu = paletteController.menu
+_ = menu("Macro",[("Run Macro…","runMacro:","R"),("Link E Commands…","linkE:","")])
 app.windowsMenu = menu("Window",[("Next File","nextFile:","]"),("Previous File","previousFile:","["),("Minimize","performMiniaturize:","m")])
 _ = menu("Help",[("nepm Commands","showHelp:","?")])
 app.mainMenu = menus
@@ -617,11 +990,136 @@ if CommandLine.arguments.contains("--smoke") {
     doc.view.window?.contentView?.layoutSubtreeIfNeeded()
     precondition(doc.view.enclosingScrollView!.bounds.height > 200)
     let window = doc.view.window!
+    func checkControls() {
+        for control in doc.menuRow.arrangedSubviews + doc.tools.arrangedSubviews + [doc.command, doc.status] {
+            precondition(control.window === window && !control.isHiddenOrHasHiddenAncestor)
+            precondition(!control.visibleRect.isEmpty, "Control has no visible area: \(control)")
+        }
+    }
+    checkControls()
+    let rowToggle = doc.localMenu(viewMenu).item(withTitle:"Show OS/2 Menu Row")!
+    let originalHeight = doc.view.enclosingScrollView!.bounds.height
+    precondition(NSApp.sendAction(rowToggle.action!,to:rowToggle.target,from:rowToggle))
+    window.contentView!.layoutSubtreeIfNeeded()
+    precondition(doc.menuRow.isHidden && menuRowPreference.item.state == .off)
+    precondition(!MenuRowPreference(defaults:appearanceController.defaults).visible)
+    precondition(doc.view.enclosingScrollView!.bounds.height > originalHeight)
+    precondition(NSApp.sendAction(menuRowPreference.item.action!,to:menuRowPreference,from:menuRowPreference.item))
+    window.contentView!.layoutSubtreeIfNeeded()
+    checkControls()
+    let headings = doc.menuRow.arrangedSubviews.compactMap { $0 as? MenuHeading }
+    func center(_ heading: MenuHeading) -> NSPoint {
+        let rect = window.convertToScreen(heading.convert(heading.bounds,to:nil))
+        return NSPoint(x:rect.midX,y:rect.midY)
+    }
+    for button in headings { precondition(doc.heading(at:center(button)) === button) }
+    if CommandLine.arguments.contains("--hover") {
+        window.makeKeyAndOrderFront(nil)
+        var opened = [String]()
+        var current: NSMenu?
+        let observer = NotificationCenter.default.addObserver(forName:NSMenu.didBeginTrackingNotification,
+                                                               object:nil,queue:nil) { note in
+            guard let popup = note.object as? NSMenu else { return }
+            current = popup
+            opened.append(popup.title)
+        }
+        let deadline = Date().addingTimeInterval(2)
+        let dismiss = Timer(timeInterval:0.05,repeats:true) { _ in
+            if opened.count >= 2 || Date() > deadline { current?.cancelTrackingWithoutAnimation() }
+        }
+        RunLoop.main.add(dismiss,forMode:.eventTracking)
+        doc.trackMenus(from:headings[0]) { center(headings[opened.isEmpty ? 0 : 1]) }
+        dismiss.invalidate()
+        NotificationCenter.default.removeObserver(observer)
+        precondition(opened == ["File","Edit"])
+        precondition(!headings.contains { $0.menuOpen })
+        print("Menu tracking test passed")
+    }
     window.setContentSize(NSSize(width: 650, height: 400))
     window.contentView!.layoutSubtreeIfNeeded()
     precondition(doc.view.enclosingScrollView!.bounds.height > 240)
+    checkControls()
+    window.setContentSize(NSSize(width: 600, height: 280))
+    window.contentView!.layoutSubtreeIfNeeded()
+    checkControls()
     precondition(doc.view.frame.width > 500)
+    func waitForMacro() {
+        let until = Date().addingTimeInterval(10)
+        while !doc.view.isEditable && Date() < until {
+            RunLoop.current.run(until:Date().addingTimeInterval(0.02))
+        }
+        precondition(doc.view.isEditable)
+    }
+    try doc.execute("link " + projectRoot + "/macros/tools.e")
+    doc.view.setSelectedRange(NSRange(location:0,length:3))
+    try doc.execute("toolsmenu")
+    try doc.execute("toolsmenu")
+    precondition(doc.view.selectedRange().length == 3)
+    precondition(doc.menuRow.arrangedSubviews.count == 8)
+    let toolsMenu = menus.item(withTitle:"Tools")!.submenu!
+    precondition(toolsMenu.numberOfItems == 2)
+    let longest = doc.localMenu(toolsMenu).items[1]
+    precondition(longest.target === doc)
+    precondition(NSApp.sendAction(longest.action!, to:longest.target, from:longest))
+    waitForMacro()
+    precondition(doc.status.stringValue.contains("Longest line"))
+    do {
+        try macroMenus.apply([["buildsubmenu","tools","12","Bad"],["showmenu","missing"]])
+        preconditionFailure("Accepted an invalid menu")
+    } catch { precondition(menus.item(withTitle:"Bad") == nil) }
+    doc.view.setSelectedRange(NSRange(location:0,length:3))
+    try doc.execute("datemenu")
+    waitForMacro()
+    precondition(doc.view.selectedRange().length == 3)
+    precondition(menus.item(withTitle:"Tools") == nil)
+    let editMenu = menus.item(withTitle:"Edit")!.submenu!
+    precondition(editMenu.item(withTitle:"Insert ISO Date") != nil)
+    try doc.execute("resetmenu")
+    waitForMacro()
+    precondition(editMenu.item(withTitle:"Insert ISO Date") == nil)
+    precondition(doc.menuRow.arrangedSubviews.count == 7)
     let local = doc.localMenu(menus.item(withTitle: "View")!.submenu!)
+    let choices = local.item(withTitle: "Appearance")!.submenu!
+    for (index, expected) in [(2, NSAppearance.Name.darkAqua), (1, .aqua)] {
+        let item = choices.items[index]
+        precondition(NSApp.sendAction(item.action!, to: item.target, from: item))
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        precondition(app.appearance?.name == expected)
+        precondition(doc.view.effectiveAppearance.bestMatch(from: [.darkAqua,.aqua]) == expected)
+        app.appearance = nil
+        appearanceController.restore()
+        precondition(app.appearance?.name == expected)
+        precondition(appearanceController.menu.items[index].state == .on)
+    }
+    appearanceController.selectMode(choices.items[0])
+    precondition(app.appearance == nil)
+    let paletteMenu = local.item(withTitle:"Syntax Palette")!.submenu!
+    func choosePalette(_ index: Int) {
+        let item = paletteMenu.items[index]
+        precondition(NSApp.sendAction(item.action!,to:item.target,from:item))
+        precondition(paletteController.menu.items[index].state == .on)
+    }
+    func ink(_ token: String) -> NSColor? {
+        let index = (doc.view.string as NSString).range(of:token).location
+        return doc.view.layoutManager?.temporaryAttribute(.foregroundColor,atCharacterIndex:index,effectiveRange:nil) as? NSColor
+    }
+    let previous = doc.view.string
+    try doc.read(from:Data("start: say 'Hello' 42 myVar 'FF'x /* note */".utf8),ofType:"Text")
+    for (i,pair) in lpexPalettes.enumerated() {
+        choosePalette(i+1)
+        let palette = pair.1
+        precondition(doc.view.backgroundColor == palette[15] && doc.view.insertionPointColor == palette[0])
+        precondition(ink("say") == palette[9] && ink("Hello") == palette[0])
+        precondition(ink("42") == palette[4] && ink("myVar") == palette[1])
+        precondition(ink("note") == palette[3] && ink("FF") == palette[4])
+        precondition(doc.view.layoutManager?.temporaryAttribute(.underlineStyle,atCharacterIndex:0,effectiveRange:nil) != nil)
+        precondition(PaletteController(defaults:appearanceController.defaults).colors == palette)
+    }
+    choosePalette(0)
+    precondition(doc.view.backgroundColor == NSColor.textBackgroundColor)
+    precondition(doc.view.layoutManager?.temporaryAttribute(.underlineStyle,atCharacterIndex:0,effectiveRange:nil) == nil)
+    try doc.read(from:Data(previous.utf8),ofType:"Text")
+    appearanceController.defaults.removePersistentDomain(forName: smokeSuite)
     let toggle = local.items[0]
     precondition(toggle.target === doc)
     precondition(NSApp.sendAction(toggle.action!, to: toggle.target, from: toggle))
@@ -646,6 +1144,10 @@ if CommandLine.arguments.contains("--smoke") {
     precondition(doc.view.string.hasPrefix("-- SAY 'HELLO'"))
     doc.fileURL = URL(fileURLWithPath:"/tmp/keyword-test.c")
     try doc.read(from:Data("😀 int n; /* one\ntwo */".utf8),ofType:"Text")
+    choosePalette(1)
+    precondition(ink("int") == paletteColor(0x0000ff) && ink("one") == paletteColor(0x0092aa))
+    choosePalette(0)
+    appearanceController.defaults.removePersistentDomain(forName: smokeSuite)
     let layout = doc.view.layoutManager!
     precondition(layout.temporaryAttribute(.foregroundColor, atCharacterIndex:3, effectiveRange:nil) != nil)
     precondition(layout.temporaryAttribute(.foregroundColor, atCharacterIndex:18, effectiveRange:nil) != nil)
@@ -666,12 +1168,33 @@ if CommandLine.arguments.contains("--smoke") {
         let colour = layout.temporaryAttribute(.foregroundColor, atCharacterIndex:literal.location,
                                                 effectiveRange:&actual)
         precondition(colour != nil && actual == literal)
+        // Like nx2, keep the DSLSH badge stable during subsequent parses.
+        try doc.read(from:Data("options levelb\nsay 42".utf8),ofType:"Text")
+        doc.position()
+        precondition(doc.status.stringValue.hasSuffix("DSLSH"))
+        choosePalette(4)
+        doc.position()
+        let paletteTimeout = Date().addingTimeInterval(15)
+        while !doc.status.stringValue.hasSuffix("DSLSH") && Date() < paletteTimeout {
+            RunLoop.current.run(until:Date().addingTimeInterval(0.05))
+        }
+        precondition(doc.status.stringValue.hasSuffix("DSLSH"))
+        precondition(ink("42") == lpexPalettes[3].1[4])
+        appearanceController.defaults.removePersistentDomain(forName: smokeSuite)
         print("DSLSH document test passed")
     }
     print("Document smoke test passed")
     exit(0)
 }
 class Startup: NSObject, NSApplicationDelegate {
+    @objc func showBuildInfo(_ sender: Any) {
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "nepm",
+            .applicationVersion: "Built " + buildStamp,
+            .version: ""
+        ])
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         if NSDocumentController.shared.documents.isEmpty {
             NSDocumentController.shared.newDocument(nil)
@@ -681,4 +1204,5 @@ class Startup: NSObject, NSApplicationDelegate {
 }
 let startup = Startup()
 app.delegate = startup
+applicationMenu.items[0].target = startup
 app.run()
