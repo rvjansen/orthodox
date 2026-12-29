@@ -1,3 +1,12 @@
+ifeq ($(shell uname -s),Linux)
+.DEFAULT_GOAL := nx2
+plugin_flags = -shared -pthread
+curses_lib = -lncursesw
+else
+plugin_flags = -bundle
+curses_lib = -lncurses
+endif
+
 app = build/nepm.app/Contents
 res = $(app)/Resources
 bin = $(dir $(shell command -v rxvm))
@@ -69,14 +78,14 @@ build/syntax-config: check-config
 
 build/keywords.o: keywords.cpp keywords.h dsl.h Makefile build/syntax-config
 	mkdir -p build
-	/usr/bin/clang++ -std=c++17 $(syntax_flags) -Wall -O2 -c keywords.cpp -o $@
+	$(CXX) -fPIC -std=c++17 $(syntax_flags) -Wall -O2 -c keywords.cpp -o $@
 
 build/dsl.o: dsl.c dsl.h Makefile build/syntax-config $(wildcard $(DSLSH)/codebuffer/*.h)
 	mkdir -p build
-	/usr/bin/clang -O2 -Wall -isystem "$(DSLSH)/codebuffer" -c dsl.c -o $@
+	$(CC) -fPIC -O2 -Wall -isystem "$(DSLSH)/codebuffer" -c dsl.c -o $@
 
 build/dslsh/libdslsyntax_editor.a: $(wildcard $(DSLSH)/codebuffer/*.[ch])
-	cmake -S "$(DSLSH)/codebuffer" -B build/dslsh -DDSLSH_BUILD_TESTS=OFF -DDSLSH_INSTALL=OFF -DCMAKE_BUILD_TYPE=Release
+	cmake -S "$(DSLSH)/codebuffer" -B build/dslsh -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDSLSH_BUILD_TESTS=OFF -DDSLSH_INSTALL=OFF -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/dslsh --target dslsyntax_editor --parallel 4
 
 # Parallel Level B editor, with a shared native highlighter.
@@ -89,7 +98,7 @@ build/curses-build/rxcurses.rxplugin: tools/build-crxcurses.sh
 
 build/rxnxnative.rxplugin: src/terminal/nxnative.c src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh keywords.h $(syntax_objects)
 	sh tools/build-nxnative.sh
-	clang++ -bundle build/nxnative.o $(syntax_objects) -lncurses -o $@
+	$(CXX) $(plugin_flags) build/nxnative.o $(syntax_objects) $(curses_lib) -o $@
 
 build/nx2b.rxbin: src/terminal/curses.crexx src/terminal/files.crexx src/terminal/commands.crexx src/terminal/profile.crexx src/terminal/ring.crexx src/terminal/marks.crexx src/terminal/help.crexx src/terminal/xcommands.crexx src/terminal/nx2b.crexx build/curses-build/rxcurses.rxplugin build/rxnxnative.rxplugin
 	cat $(filter %.crexx,$^) > build/nx2b.crexx

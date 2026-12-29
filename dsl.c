@@ -11,16 +11,26 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
 #include <crt_externs.h>
+#define PARSER_ENV (*_NSGetEnviron())
+#else
+extern char **environ;
+#define PARSER_ENV environ
+#endif
 
 struct Parser { int fd; pid_t pid; };
 
 Parser *parser_open(const char *compiler) {
     int pair[2];
     if (socketpair(AF_UNIX,SOCK_STREAM,0,pair)) return NULL;
-    int yes=1;
     struct timeval duration={10,0};
+#ifdef SO_NOSIGPIPE
+    int yes=1;
     setsockopt(pair[0],SOL_SOCKET,SO_NOSIGPIPE,&yes,sizeof yes);
+#endif
+    fcntl(pair[0],F_SETFD,FD_CLOEXEC);
+    fcntl(pair[1],F_SETFD,FD_CLOEXEC);
     setsockopt(pair[0],SOL_SOCKET,SO_RCVTIMEO,&duration,sizeof duration);
     setsockopt(pair[0],SOL_SOCKET,SO_SNDTIMEO,&duration,sizeof duration);
     posix_spawn_file_actions_t io;
@@ -30,10 +40,12 @@ Parser *parser_open(const char *compiler) {
     posix_spawn_file_actions_addopen(&io,STDERR_FILENO,"/dev/null",O_WRONLY,0);
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);
+#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
     posix_spawnattr_setflags(&attr,POSIX_SPAWN_CLOEXEC_DEFAULT);
+#endif
     char *args[]={(char *)compiler,"--syntaxhighlight",NULL};
     Parser *p=calloc(1,sizeof *p);
-    if (p && posix_spawn(&p->pid,compiler,&io,&attr,args,*_NSGetEnviron())) {
+    if (p && posix_spawn(&p->pid,compiler,&io,&attr,args,PARSER_ENV)) {
         free(p);
         p=NULL;
     }
@@ -61,7 +73,7 @@ void parser_close(Parser *p) {
 
 static int transfer(int fd,char *data,size_t n,int sending) {
     while (n) {
-        ssize_t step=sending ? write(fd,data,n) : read(fd,data,n);
+        ssize_t step=sending ? send(fd,data,n,MSG_NOSIGNAL) : read(fd,data,n);
         if (step<0 && errno==EINTR) continue;
         if (step<=0) return 0;
         data+=step;

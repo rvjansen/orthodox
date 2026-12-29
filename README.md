@@ -6,6 +6,9 @@ undo, file panels and highlighting. Each command runs in a fresh cREXX VM.
 
 ## Build
 
+For the Linux terminal editor, see [Building nx2 on Linux](#building-nx2-on-linux).
+The graphical nepm app uses macOS AppKit.
+
 Install the Xcode command line tools, Ninja 1.10 or later and CMake. Put
 a matching set of cREXX `rxc`, `rxas`, `rxvm` and `rxvme` tools on PATH.
 Both editors use the cREXX headers and libraries described in the
@@ -362,6 +365,32 @@ inserts two spaces. Text rendering uses system character widths, which
 can differ from terminal widths for complex emoji. Bracketed paste
 accepts up to 16,384 characters. The console fallback retains its simpler
 single-cell display.
+
+### Building nx2 on Linux
+
+Use a Linux checkout with its own `build/` directory and a UTF-8 terminal.
+On Ubuntu, install the editor build and test dependencies with
+
+```sh
+sudo apt install build-essential cmake ninja-build git libncurses-dev expect
+```
+
+Build cREXX first. Use a matching Linux source and build tree with
+`rxc`, `rxas`, `rxvm`, `rxvme`, `libcrexxsaa.so`, the Classic host libraries
+and the rxfs plugin. For a build in `~/apps/crexx/build`, run
+
+```sh
+export PATH="$HOME/apps/crexx/build/bin:$PATH"
+make nx2
+make test-nx2
+./build/nx2 scratch.sim
+```
+
+The equivalent Ninja targets are `ninja nx2` and `ninja test-nx2`.
+Use an explicit nx2 target with Ninja because its default also builds
+the macOS application. Both curses plugins must use the same wide-character
+ncurses library. Set `DSLSH` to a matching DSL-Syntax-Highlighter checkout
+for cREXX parsing, or set `DSLSH=` for keyword-table highlighting alone.
 
 ## nx2 — full-screen terminal editor
 

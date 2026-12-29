@@ -239,7 +239,7 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
           when stem = "KEY" then values[1] = mappedkey(profileData,extension(filename),word(field,2))
           when stem = "OS" then do
             n = 4
-            values[1] = "Darwin"
+            values[1] = getenv("NX2_OS_NAME")
             values[2] = getenv("NX2_OS_RELEASE")
             values[3] = "/"
             values[4] = ":"

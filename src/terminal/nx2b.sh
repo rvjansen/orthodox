@@ -36,6 +36,7 @@ if [ -z "${NX2_PROFILE+x}" ] && [ -f "$HOME/.nx2.pro" ]; then
     export NX2_PROFILE="$HOME/.nx2.pro"
 fi
 printf '\033[?2004h'
+export NX2_OS_NAME="$(uname -s)"
 export NX2_OS_RELEASE="$(uname -r)"
 export NX2_BIN="$bin"
 export NEPMHOME="${NEPMHOME:-$(cd "$bin/.." && pwd)}"

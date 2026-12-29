@@ -1,5 +1,8 @@
 /* Terminal-only RXPA bridge to the existing keyword/DSLSH scanner.
    crxcurses and this module share the process's system ncurses screen. */
+#ifdef __linux__
+#define _GNU_SOURCE
+#endif
 #include <wchar.h>
 #include <ncurses.h>
 #include <stdlib.h>

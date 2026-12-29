@@ -8,7 +8,8 @@ set ss [expr {$curses ? "\033O" : "\033\["}]
 proc paste {text} {
     send -- "\033\[200~$text\033\[201~"
 }
-set timeout 6
+# Nested Classic macros start multiple VMs on slow container builds.
+set timeout 35
 set stty_init "rows 10 columns 65"
 set ready "F2 Save"
 if {$curses} {
@@ -267,6 +268,7 @@ if marktext.1 <> 'bc' | marktext.2 <> 'fg' then exit 9
     see $ready
     set probe "$dir/probe.x"
     set f [open $probe w]
+    puts $f "expectedOS = '$tcl_platform(os)'"
     puts $f {address X
 'extract /ring/'
 'extract /screen/'
@@ -275,7 +277,7 @@ if marktext.1 <> 'bc' | marktext.2 <> 'fg' then exit 9
 'extract /flscreen/'
 'extract /key F4/'
 if ring.0 <> 2 | fileinfo.2 <> 5 | fileinfo.1 <> ring.1 then exit 10
-if screen.1 <> 10 | screen.2 <> 65 | os.3 <> '/' then exit 11
+if screen.1 <> 10 | screen.2 <> 65 | os.3 <> '/' | os.1 <> expectedOS then exit 11
 if flscreen.1 <> 1 | key.1 <> 'save' then exit 12
 'next_file'
 'extract /ft/'

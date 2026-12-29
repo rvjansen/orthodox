@@ -1,3 +1,4 @@
+#include <stdarg.h>
 #include <signal.h>
 #include "nxwire.h"
 #include <spawn.h>
@@ -14,10 +15,13 @@ static Session sessions[8];
 static int depth;
 
 static int launch(char **argv) {
-    int fd[2], yes = 1;
+    int fd[2];
     struct timeval limit = {30,0};
     if (depth == 8 || socketpair(AF_UNIX,SOCK_STREAM,0,fd)) return 0;
+#ifdef SO_NOSIGPIPE
+    int yes = 1;
     setsockopt(fd[0],SOL_SOCKET,SO_NOSIGPIPE,&yes,sizeof yes);
+#endif
     setsockopt(fd[0],SOL_SOCKET,SO_RCVTIMEO,&limit,sizeof limit);
     setsockopt(fd[0],SOL_SOCKET,SO_SNDTIMEO,&limit,sizeof limit);
     fcntl(fd[0],F_SETFD,FD_CLOEXEC);
@@ -31,7 +35,7 @@ static int launch(char **argv) {
     posix_spawn_file_actions_destroy(&actions);
     close(fd[1]);
     if (err) { close(fd[0]); return 0; }
-    s->io = fdopen(fd[0],"r+");
+    s->io = fdopen(fd[0],"r");
     if (!s->io) { close(fd[0]); kill(s->pid,SIGKILL); waitpid(s->pid,NULL,0); return 0; }
     depth++;
     return 1;
@@ -44,9 +48,26 @@ static void reap(int stop) {
     while (waitpid(s.pid,NULL,0)<0 && errno==EINTR) {}
 }
 
+// A closed macro socket must not deliver SIGPIPE to the editor.
+static void send_macro(const char *format, ...) {
+    va_list args;
+    va_start(args,format);
+    char *data = NULL;
+    int length = vasprintf(&data,format,args);
+    va_end(args);
+    int fd = fileno(sessions[depth-1].io);
+    for (int sent=0; sent<length;) {
+        ssize_t n = send(fd,data+sent,length-sent,MSG_NOSIGNAL);
+        if (n<0 && errno==EINTR) continue;
+        if (n<=0) { shutdown(fd,SHUT_RDWR); break; }
+        sent += n;
+    }
+    if (length<0) shutdown(fd,SHUT_RDWR);
+    else free(data);
+}
+
 static char *receive_record(void) {
     FILE *io = sessions[depth-1].io;
-    fflush(io);
     char *data = record(io);
     if (!data || *data!='C') reap(!data);
     return data ? data : strdup("EMacro failed or timed out");
@@ -56,7 +77,7 @@ static int resolve(char *path, const char *name) {
     const char *home = getenv("NEPMHOME");
     if (!home || !*name) return 0;
     if (strstr(name,".x")) {
-        if (strlcpy(path,name,PATH_MAX)<PATH_MAX && !access(path,R_OK)) return 1;
+        if (snprintf(path,PATH_MAX,"%s",name)<PATH_MAX && !access(path,R_OK)) return 1;
         if (strchr(name,'/')) return 0;
     }
     const char *folders[] = {"xmacros","macros","src/terminal/xmacros","orig/xmacros",NULL};
@@ -78,7 +99,7 @@ PROCEDURE(start_macro) {
     RESETSIGNAL
 }
 PROCEDURE(assign_macro) {
-    if (depth) fprintf(sessions[depth-1].io,"V%s=%s%c",GETSTRING(ARG0),GETSTRING(ARG1),0);
+    if (depth) send_macro("V%s=%s%c",GETSTRING(ARG0),GETSTRING(ARG1),0);
     RESETSIGNAL
 }
 PROCEDURE(reply_macro) {
@@ -86,7 +107,7 @@ PROCEDURE(reply_macro) {
     if (depth) {
         if (GETINT(ARG0)==-9999) reap(1);
         else {
-            fprintf(sessions[depth-1].io,"R%d%c",(int)GETINT(ARG0),0);
+            send_macro("R%d%c",(int)GETINT(ARG0),0);
             answer = receive_record();
         }
     }
@@ -101,7 +122,7 @@ PROCEDURE(run_filter) {
     char *args[] = {"/bin/sh",script,GETSTRING(ARG0),NULL};
     char *result = NULL;
     if (launch(args)) {
-        fprintf(sessions[depth-1].io,"%s\n",GETSTRING(ARG1));
+        send_macro("%s\n",GETSTRING(ARG1));
         result = receive_record();
     }
     SETSTRING(RETURN,result ? result : "EFilter failed");
