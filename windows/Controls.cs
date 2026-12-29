@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
 
@@ -30,8 +31,14 @@ sealed partial class Editor
 
     MenuFlyout Menu(StackPanel bar, string label)
     {
-        var flyout = new MenuFlyout();
-        bar.Children.Add(new DropDownButton { Content = label, Flyout = flyout });
+        var flyout = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+        bar.Children.Add(new Button
+        {
+            Content = label, Flyout = flyout,
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(10, 4, 10, 4)
+        });
         return flyout;
     }
 
@@ -98,7 +105,7 @@ sealed partial class Editor
         Item(navigation, "Previous", () => Dispatch("prev"));
         Item(navigation, "Next", () => Dispatch("next"));
         Item(Menu(bar, "Help"), "Commands", Help);
-        foreach (var button in bar.Children.OfType<DropDownButton>())
+        foreach (var button in bar.Children.OfType<Button>())
         {
             var flyout = (MenuFlyout)button.Flyout;
             standardMenus[(string)button.Content] = (flyout, flyout.Items.Count);

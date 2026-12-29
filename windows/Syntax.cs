@@ -72,6 +72,7 @@ sealed partial class Editor
         string palette = preferences.Palette;
         colors = Palettes[palette].Select(RGB).ToArray();
         bool dark = panel.ActualTheme == ElementTheme.Dark;
+        panel.Background = new SolidColorBrush(RGB(dark ? "202020" : "f3f3f3"));
         if (dark != (palette is "Black" or "Indigo"))
         {
             if (palette == "Solarized")
@@ -87,8 +88,8 @@ sealed partial class Editor
                 colors[15] = RGB(dark ? "1e1e1e" : "f4f1ff");
             }
         }
-        text.Foreground = new SolidColorBrush(colors[0]);
-        text.Background = new SolidColorBrush(colors[15]);
+        ((SolidColorBrush)text.Foreground).Color = colors[0];
+        ((SolidColorBrush)text.Background).Color = colors[15];
         Reload();
     }
 

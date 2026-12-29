@@ -1,4 +1,7 @@
 using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace Nepm;
 
@@ -13,6 +16,22 @@ sealed partial class Editor
             static void Check(bool success, string message)
             {
                 if (!success) throw new InvalidOperationException(message);
+            }
+            for (int i = 0; !text.IsLoaded && i < 250; i++) await Task.Delay(20);
+            Check(text.IsLoaded, "Editor did not load");
+            foreach (var theme in new[] { "Light", "Dark" })
+            {
+                preferences = new Preferences(Appearance: theme);
+                Style();
+                text.UpdateLayout();
+                var border = (Border)((FrameworkElement)VisualTreeHelper.GetChild(text, 0)).FindName("BorderElement");
+                foreach (var state in new[] { "PointerOver", "Focused", "Normal" })
+                {
+                    Check(VisualStateManager.GoToState(text, state, false), state);
+                    await Task.Delay(50);
+                    Check(border?.Background is SolidColorBrush brush && brush.Color.Equals(colors[15]),
+                          $"{theme} editor background changed in {state}");
+                }
             }
             preferences = new Preferences();
             Style();

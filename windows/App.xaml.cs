@@ -56,21 +56,34 @@ sealed partial class Editor : Window
             newline = source.Contains("\r\n") ? "\r\n" : source.Contains('\r') ? "\r" : "\n";
             text.TextDocument.SetText(TextSetOptions.None, source.Replace("\r\n", "\r").Replace('\n', '\r'));
         }
+        text.Background = new SolidColorBrush();
+        text.Foreground = new SolidColorBrush();
+        foreach (var state in new[] { "PointerOver", "Focused" })
+        {
+            text.Resources["TextControlBackground" + state] = text.Background;
+            text.Resources["TextControlForeground" + state] = text.Foreground;
+        }
         windows.Add(this);
-        Closed += (_, _) => { Release(); windows.Remove(this); };
+        Closed += (_, _) => { closing = true; Release(); windows.Remove(this); };
         var grid = new Grid { Padding = new Thickness(6), RowSpacing = 5 };
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-        void Add(string label, Func<Task> action)
+        void Add(string label, string glyph, Func<Task> action)
         {
-            var button = new Button { Content = label };
+            var button = new Button
+            {
+                Content = new FontIcon { Glyph = glyph, FontSize = 16 },
+                Width = 34, Height = 30, Padding = new Thickness(0)
+            };
+            ToolTipService.SetToolTip(button, label);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, label);
             button.Click += async (_, _) => await Run(action);
             bar.Children.Add(button);
         }
-        Add("New", () => Dispatch("new"));
-        Add("Open", () => Dispatch("open"));
-        Add("Save", () => Save(path));
-        Add("Save As", () => Save(null));
-        Add("Command", () => { command.Focus(FocusState.Programmatic); return Task.CompletedTask; });
+        Add("New", "\uE8A5", () => Dispatch("new"));
+        Add("Open", "\uE8E5", () => Dispatch("open"));
+        Add("Save", "\uE74E", () => Save(path));
+        Add("Save As", "\uE792", () => Save(null));
+        Add("Command", "\uE756", () => { command.Focus(FocusState.Programmatic); return Task.CompletedTask; });
         Controls(menuRow, grid);
         var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
         footer.Children.Add(mode);
@@ -89,6 +102,7 @@ sealed partial class Editor : Window
         Style();
         text.TextChanged += (_, _) =>
         {
+            if (closing) return;
             string value = Plain();
             if (value == lastText) return;
             lastText = value;
