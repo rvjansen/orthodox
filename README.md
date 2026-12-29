@@ -6,10 +6,12 @@ undo, file panels and highlighting. Each command runs in a fresh cREXX VM.
 
 ## Build
 
-Install the Xcode command line tools, Ninja 1.10 or later and Python 3.9+
-with curses. Put a matching set of cREXX `rxc`, `rxas` and `rxvm` executables
-in the same directory on PATH. The optional DSLSH middleware needs CMake.
-From the project directory run
+Install the Xcode command line tools, Ninja 1.10 or later and CMake. Put
+a matching set of cREXX `rxc`, `rxas`, `rxvm` and `rxvme` tools on PATH.
+The macOS app and the optional legacy editor need Python 3.9+. The
+standard terminal editor builds and runs without Python. Its terminal
+tests use Expect. See the [terminal build notes](#building-nx2) for the
+cREXX headers and libraries. From the project directory run
 
 ```sh
 ninja
@@ -21,7 +23,9 @@ open -n build/nepm.app
 | --- | --- |
 | `ninja` | Both editors and their shared runtime components |
 | `ninja nepm` | Build and ad hoc sign `build/nepm.app` |
-| `ninja nx2` | Build the terminal editor `build/nx2` without Swift |
+| `ninja nx2` | Build the crxcurses terminal editor `build/nx2` without Swift or Python |
+| `ninja nx2-python` | Build the previous terminal editor as `build/nx2-python` |
+| `ninja nx2b-console` | Build the single-file rxconsole fallback |
 | `ninja test` | Run both product test suites |
 | `ninja smoke` | Run the standalone AppKit document smoke test |
 | `ninja -t clean` | Remove Ninja outputs. Local compiler and CMake caches can remain. |
@@ -212,8 +216,9 @@ move to a blank line, then type `sum`. You can also use `avg`, `median` or `sdev
 `markstat.x` to insert 6. Undo restores the previous text.
 
 `xhost.rexx` runs the source in the cREXX Classic runtime with X as its
-initial address environment. The shared `xhost.py` adapter registers X
-through libcrexxsaa. The macro receives its argument string, command RCs
+initial address environment. The macOS app and legacy editor register X through
+`xhost.py`. The standard terminal editor uses `src/terminal/nxhost.c`
+and `src/terminal/xcommands.crexx`. Both approaches use libcrexxsaa. The macro receives its argument string, command RCs
 and EXTRACT stems in its active REXX variable pool. Supported stems include
 CURLINE, CURSOR, LINE n, LINETEXT, SIZE, FILENAME, MARK, MARKTEXT and INSERT (always on).
 Editor commands include KEYIN, REPLACE, INPUT, DELETE 1, JOIN, BACKSPACE, MSG,
@@ -294,6 +299,58 @@ For cREXX Classic, type `datemenu` to add two entries to **Edit** and
 for the comma-separated `ADDRESS X` syntax. Use double quotes around
 fields containing commas. These commands require the graphical editor.
 
+## Building nx2
+
+The standard nx2 terminal editor uses cREXX Level B and [crxcurses](https://github.com/adesutherland/crxcurses)
+with the [current RXPA and raw input fixes](https://github.com/adesutherland/crxcurses/pull/1).
+The `nx2b` target remains an alias for the same editor.
+
+```sh
+ninja nx2
+./build/nx2 scratch.rexx
+```
+
+The first build clones the pinned crxcurses revision into
+`build/crxcurses-work` and uses CMake and system ncurses to build the plugin.
+Set `CRXCURSES_SOURCE_DIR` to an existing patched checkout to build offline.
+Use matching cREXX tools on PATH, including `rxvme`. The plugin build
+infers the cREXX build directory from `rxc` and the source directory from
+CMakeCache.txt. Set `CREXX_SOURCE_DIR` and `CREXX_BUILD_DIR` explicitly
+for other layouts. Rebuild the plugin if the runtime ABI changes.
+
+The crxcurses build needs libcrexxsaa and the matching interpreter headers.
+It uses the shared EPM and optional DSLSH highlighter. The editing commands,
+file ring, marks, search, undo and popup handling are written in Level B.
+The native bridge connects the highlighter and runs Classic X macros in
+separate processes. Only run trusted macros. They have access to your files.
+
+Open multiple files with `./build/nx2 first.rexx second.crexx`. Use the
+[nx2 key bindings](#nx2--full-screen-terminal-editor) below, including F1
+for help, F2 for split/join and F4 for save. Press Esc to enter commands.
+Try `syntax reload`, `mark block`, `c /old/new/*`, `macro macros/upper.rexx`,
+`date iso` or `chooser red green blue --t Pick a colour`. Use F9 to undo
+a macro as one edit. An unsupported ADDRESS X command cancels the edit.
+The macro host allows eight nested invocations and waits up to 30 seconds
+for a reply from each running macro. Graphical menu commands require nepm.
+
+For a small single-file fallback, `ninja nx2b-console` builds
+`./build/nx2b-console FILE` with the installed rxconsole provider.
+It shares the UTF-8 file handling and keeps its original controls.
+Enter splits a line, Tab inserts four spaces, F2 saves and F3 quits.
+Both editors accept Ctrl-S and Ctrl-Q. Run `ninja test-nx2b` to exercise
+both under Expect in real pseudo-terminals. Make supports the same targets.
+
+Both Level B editors handle UTF-8 files with LF or CRLF and reject mixed
+endings and symlinks. Saves replace the file after checking the previous
+contents, so hard links, extended attributes and other metadata may change.
+The file reader accepts up to 2,147,483,647 bytes. Practical limits depend
+on memory. Edits rebuild the line index and undo stores whole buffers.
+The crxcurses editor expands existing tabs at eight-column stops. Tab
+inserts two spaces. Text rendering uses system character widths, which
+can differ from terminal widths for complex emoji. Bracketed paste
+accepts up to 16,384 characters. The console fallback retains its simpler
+single-cell display.
+
 ## nx2 — full-screen terminal editor
 
 The [archived X2 manual](https://web.archive.org/web/20080210142603/http://www.tangbu.com/x2doc.htm)
@@ -301,12 +358,10 @@ is the historical reference for compatibility work. The keys and commands
 below describe the current nx2 implementation.
 
 Run `./nx2 nepm.rexx macros/upper.rexx` from Terminal. The optional file
-arguments open in a ring. For a blank document use `./nx2`. This is a
-separate X2-inspired front end built with Python 3.9+ and curses. It uses
-the same cREXX command processor and hex filter protocol as the Mac editor.
-Run `ninja nx2` after changing the terminal source in `src/terminal/nx2.py`
-or shared cREXX sources. The compatibility launcher `./nx2` checks the
-build before starting `build/nx2`. The shared highlighter builds with Apple clang++. No graphical session or Swift build is needed.
+arguments open in a ring. For a blank document use `./nx2`.
+The launcher checks the build before starting `build/nx2`. Paths can
+include spaces and a leading `~/`. Run `ninja nx2-python` followed by
+`./build/nx2-python` to compare with the Python version.
 
 The X2 manual in the ignored archive `orig/x2doc.zip` supplied the
 function keys and marking commands. Use Esc for command input. On a Mac

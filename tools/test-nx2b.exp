@@ -1,0 +1,318 @@
+# Exercise both terminal adapters in a private pseudo-terminal.
+set env(TERM) xterm-256color
+set editor [lindex $argv 0]
+if {$editor eq ""} {set editor nx2b}
+set curses [expr {$editor ne "nx2b-console"}]
+set ss [expr {$curses ? "\033O" : "\033\["}]
+proc paste {text} {
+    send -- "\033\[200~$text\033\[201~"
+}
+set timeout 6
+set stty_init "rows 10 columns 65"
+set ready "F2 Save"
+if {$curses} {
+    set ready "F4 Save"
+    set env(ESCDELAY) 30
+}
+proc command {text} {
+    send -- "\033"
+    see "CMD"
+    send -- "$text\r"
+}
+log_user 0
+set dir [exec mktemp -d build/nx2b-test.XXXXXX 2>@1]
+set path "$dir/file with spaces"
+proc putfile {text} {
+    global path
+    set f [open $path w]
+    fconfigure $f -translation binary
+    puts -nonewline $f [encoding convertto utf-8 $text]
+    close $f
+}
+proc verify {text} {
+    global path
+    set f [open $path r]
+    fconfigure $f -translation binary
+    set actual [read $f]
+    close $f
+    if {$actual ne [encoding convertto utf-8 $text]} {error "Unexpected bytes in $path"}
+}
+proc see {pattern} {
+    expect {
+        -exact $pattern {return}
+        timeout {error "Timeout waiting for $pattern"}
+        eof {error "Unexpected exit waiting for $pattern"}
+    }
+}
+proc finish {} {
+    see "\033\[?1049l"
+    expect {
+        eof {}
+        timeout {error "Editor did not exit"}
+    }
+    if {[lrange [wait] 2 end] ne {0 0}} {error "Editor failed"}
+}
+spawn build/$editor $path
+see $ready
+send -- "alpha\rbeta${ss}A${ss}F!\023"
+see "Saved"
+send -- "\021"
+finish
+verify "alpha!\nbeta"
+putfile "one\r\ntwo\r\n"
+spawn build/$editor $path
+see $ready
+send -- "${ss}B\177"
+paste "é\nλ"
+if {$curses} {send -- "\033OS"} else {send -- "\033OQ"}
+see "Saved"
+send -- "\033OR"
+finish
+verify "oneé\r\nλtwo\r\n"
+spawn build/$editor $path
+see $ready
+send -- "z\021"
+see "Discard changes?"
+send -- "n"
+see $ready
+putfile "external"
+send -- "\023"
+see "changed on disk"
+send -- "\021"
+see "Discard changes?"
+send -- "y"
+finish
+verify "external"
+putfile "a\nb\nc\nd\ne\nf\ng\nh\ni\nj"
+spawn build/$editor $path
+see $ready
+send -- "\033\[6~"
+if {!$curses} {see "9:1"} else {see "g"}
+send -- "\033\[5~"
+if {!$curses} {see "1:1"} else {
+    # nx2 keeps the cursor on line 7 at the bottom of the previous view.
+    see "b"
+    send -- "\033\[5~"
+    see "a"
+}
+paste [string repeat x 55]
+if {!$curses} {see "1:56"}
+send -- "${ss}H\033\[3~\023"
+see "Saved"
+send -- "\021"
+finish
+verify "[string repeat x 54]a\nb\nc\nd\ne\nf\ng\nh\ni\nj"
+if {$curses} {
+    putfile "say 'Hello'\r\nexit\r\n"
+    spawn build/$editor $path
+    see $ready
+    command "l /HELLO/c"
+    see "Found"
+    command top
+    command "c /e/E/*"
+    see "changed"
+    send -- "\033\[20~\033\[21~\023"
+    see "Saved"
+    send -- "\021"
+    finish
+    verify "say 'HEllo'\r\nExit\r\n"
+    putfile "abcd\nefgh"
+    spawn build/$editor $path
+    see $ready
+    send -- "\033OC"
+    command "mark block"
+    send -- "\033OB\033OC"
+    command "mark block"
+    command "mark upper"
+    send -- "\023"
+    see "Saved"
+    send -- "\021"
+    finish
+    verify "aBCd\neFGh"
+    spawn build/$editor $path
+    see $ready
+    command new
+    send -- "xyz\032\031"
+    command "save $dir/second"
+    see "Saved"
+    send -- "\033\[23~"
+    send -- "z\033OR"
+    see "Discard changes?"
+    send -- "w"
+    see "Saved"
+    send -- "\021"
+    finish
+    verify "zaBCd\neFGh"
+    set f [open $dir/second r]
+    if {[read $f] ne "xyz"} {error "Wrong ring data"}
+    close $f
+    file delete $dir/second
+    putfile "say 'Hello'\r\nexit\r\n"
+    spawn build/$editor $path
+    see $ready
+    command "macro macros/upper.rexx"
+    see "HELLO"
+    command undo
+    command "underl 0"
+    see "==========="
+    command undo
+    command 2
+    command back
+    see "exit"
+    command "rc top"
+    see "Command return code was 0"
+    command undo
+    command top
+    set bad "$dir/test macro.x"
+    set f [open $bad w]
+    puts $f "'replace damaged'\n'unsupported'"
+    close $f
+    command "macro $bad"
+    see "Unsupported X command"
+    file delete $bad
+    command xupper
+    see "HELLO"
+    command "chooser red blue"
+    see "Make a selection"
+    send -- "\033OB\r"
+    see "blueSAY"
+    send -- "\033OS"
+    see "Saved"
+    command new
+    send -- "2\r4\r"
+    foreach c {top {mark line} 2 {mark line} 3 sum} {command $c}
+    command "save $dir/res"
+    see "Saved"
+    send -- "\021"
+    command "q!"
+    finish
+    verify "blueSAY 'HELLO'\r\nexit\r\n"
+    set f [open $dir/res r]
+    if {[read $f] ne "2\n4\n6"} {error "Wrong nested macro result"}
+    close $f
+    file delete $dir/res
+    putfile "abc\ndef"
+    spawn build/$editor $path
+    see $ready
+    send -- "\033OC\033OQ"
+    see "2:1"
+    send -- "\033OA\033OC\033OQ\012X\023"
+    see "Saved"
+    send -- "\021"
+    finish
+    verify "abc\nX\ndef"
+    # Additional compatibility cases.
+    # Wide and combining characters, plus an eight-column tab.
+    putfile "a\t界e\u0301x"
+    spawn build/$editor $path
+    see $ready
+    send -- "\033OC\033OC\033OC!\023"
+    see "Saved"
+    send -- "\021"
+    finish
+    verify "a\t界!e\u0301x"
+    putfile "ab12\ncd34\n\nlongest"
+    spawn build/$editor $path
+    see $ready
+    command noblanks
+    command longest
+    see "Longest line is 7 bytes long"
+    command top
+    command "mark block"
+    send -- "\033OB\033OC"
+    command "mark block"
+    command copydown
+    command "mark clear"
+    command top
+    set popup "$dir/pick.x"
+    set f [open $popup w]
+    puts $f {address X
+'window 1 32 1 Discard'
+'winline ignored'
+'winline overflow'
+if rc <> -6 then exit 1
+'winclear'
+'winselect'
+if rc <> 21 then exit 2
+'window 1 32 3 Choose one'
+'winline first\nsetresult 1'
+'winline second\nsetresult 2'
+'winline third\nsetresult 3'
+'winselect 2'
+'winwait'
+if rc = 0 then 'keyin' result
+else 'msg Cancelled' rc}
+    close $f
+    command "macro $popup"
+    see "Choose one"
+    see "second"
+    send -- "\r"
+    see "2ab12"
+    command "macro $popup"
+    see "Choose one"
+    send -- "\033"
+    see "Cancelled 17"
+    set f [open $popup w]
+    puts $f {address X
+'window 2 28 2 On exit'
+'winline insert\nkeyin exit-'
+'winline cancel'}
+    close $f
+    command "macro $popup"
+    see "On exit"
+    send -- "\r"
+    see "exit-"
+    command undo
+    send -- "\023"
+    see "Saved"
+    send -- "\021"
+    finish
+    verify "2ab12\nab34\nlongest"
+    file delete $popup
+    # More than 1 MiB and six-digit line numbers.
+    set large [string repeat "1234567890\n" 100000]
+    putfile $large
+    set oldHome $env(HOME)
+    set env(HOME) [file normalize $dir]
+    spawn build/$editor "~/file with spaces"
+    set env(HOME) $oldHome
+    see $ready
+    command 100000
+    see "100000 "
+    send -- "X\023"
+    see "Saved"
+    send -- "\021"
+    finish
+    verify "[string range $large 0 end-11]X1234567890\n"
+    set stty_init "rows 24 columns 90"
+    # Help must keep its line index separate from the open document.
+    set originalPath $path
+    set path $dir/sample.crexx
+    putfile "options levelb\nsay 'hello'\n-- third line\n"
+    spawn build/$editor $path
+    see $ready
+    send -- "\033OP"
+    see "Contents"
+    send -- "4"
+    see "Making a mark"
+    send -- "\033"
+    see $ready
+    command "syntax off"
+    see "Syntax colours off"
+    command 3
+    send -- "X\023"
+    see "Saved"
+    send -- "\021"
+    finish
+    verify "options levelb\nsay 'hello'\nX-- third line\n"
+    file delete $path
+    set path $originalPath
+}
+putfile "a\r\nb\nc"
+spawn build/$editor $path
+see "mixed line endings"
+expect eof
+verify "a\r\nb\nc"
+file delete $path
+file delete $dir
+puts "$editor terminal tests passed"

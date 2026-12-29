@@ -1,0 +1,83 @@
+/* Each of five help pages has two panels, one title and twelve text rows. */
+helppanel: procedure = .string
+  arg expose data = .string[], panel = .int, width = .int
+  border = "+" || copies("-",width-2) || "+"
+  rule = "|" || copies("-",width-2) || "|"
+  side = "a"
+  if panel <mod> 2 = 0 then side = "b"
+  title = "nx2 " || right("help " || ((panel+1) <idiv> 2) || side,width-8)
+  result = border || '0a'x || "| " || title || " |" || '0a'x || rule || '0a'x
+  rows = 0
+  do n = 1 to 13
+    entry = data[(panel-1)*13+n]
+    do forever
+      cut = width-4
+      if length(entry) > cut then do
+        split = lastpos(" ",left(entry,cut))
+        if split > 1 then cut = split
+      end
+      result = result || "| " || left(left(entry,cut),width-4) || " |" || '0a'x
+      rows = rows+1
+      if length(entry) <= cut then leave
+      entry = strip(substr(entry,cut+1),"L")
+    end
+    if n = 1 then result = result || rule || '0a'x
+  end
+  return result || rule || '0a'x || "| " || left("PgUp/PgDn  1-5  Esc exit",width-4) || " |" || '0a'x || border
+
+showhelp: procedure = .void
+  arg handle = .int, root = .string, topic = .int
+  data = readlines(root || "/src/terminal/help.txt")
+  offset = 0
+  width = 0
+  height = 0
+  event = ""
+  helpOffsets = .int[]
+  do forever
+    if termsize(handle,width,height) < 0 then leave
+    frame = beginframe(1)
+    if width >= 22 & height >= 3 then do
+      size = min(width-1,39)
+      a = helppanel(data,topic*2-1,size)
+      b = helppanel(data,topic*2,size)
+      body = a || '0a0a'x || b
+      if width >= 80 then do
+        a = a || '0a'x
+        b = b || '0a'x
+        body = ""
+        do while a <> ""
+          cut = pos('0a'x,a)
+          leftPanel = left(a,cut-1)
+          a = substr(a,cut+1)
+          cut = pos('0a'x,b)
+          rightPanel = left(b,cut-1)
+          b = substr(b,cut+1)
+          body = body || leftPanel || " " || rightPanel || '0a'x
+        end
+        size = 79
+      end
+      helpCount = indexlines(body,helpOffsets)
+      offset = min(max(0,helpCount-height+1),max(0,offset))
+      do i = 1 to min(height-1,helpCount-offset)
+        n = offset+i
+        call paint frame,i,copies(" ",(width-size) <idiv> 2) || substr(body,helpOffsets[n],helpOffsets[n+1]-helpOffsets[n]-1),1
+      end
+      call paint frame,height,left("Help " || topic || "/5   Up/Down scroll   1-5 pages   Esc exit",width-1),4
+    end
+    if present(handle,frame,height,1) < 0 then leave
+    kind = readkey(handle,event,0)
+    if kind = 8 then leave
+    if kind = 1 & wordpos(event,"Escape F1 F3 Ctrl-q") > 0 then leave
+    if kind = 2 & lower(event) = "q" then leave
+    if event = "Up" then offset = offset-1
+    if event = "Down" then offset = offset+1
+    old = topic
+    if kind = 2 & pos(event,"12345") > 0 then topic = event as .int
+    if kind = 1 then do
+      if event = "Home" then topic = 1
+      if wordpos(event,"PageUp F7 Left") > 0 then topic = max(1,topic-1)
+      if wordpos(event,"PageDown F8 Right") > 0 then topic = min(5,topic+1)
+    end
+    if topic <> old then offset = 0
+  end
+  return

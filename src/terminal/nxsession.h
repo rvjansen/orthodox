@@ -1,0 +1,110 @@
+#include <signal.h>
+#include "nxwire.h"
+#include <spawn.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <errno.h>
+#include <limits.h>
+#include <fcntl.h>
+extern char **environ;
+
+typedef struct { FILE *io; pid_t pid; } Session;
+static Session sessions[8];
+static int depth;
+
+static int launch(char **argv) {
+    int fd[2], yes = 1;
+    struct timeval limit = {30,0};
+    if (depth == 8 || socketpair(AF_UNIX,SOCK_STREAM,0,fd)) return 0;
+    setsockopt(fd[0],SOL_SOCKET,SO_NOSIGPIPE,&yes,sizeof yes);
+    setsockopt(fd[0],SOL_SOCKET,SO_RCVTIMEO,&limit,sizeof limit);
+    setsockopt(fd[0],SOL_SOCKET,SO_SNDTIMEO,&limit,sizeof limit);
+    fcntl(fd[0],F_SETFD,FD_CLOEXEC);
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions,fd[1],3);
+    if (fd[1]!=3) posix_spawn_file_actions_addclose(&actions,fd[1]);
+    for (int i=0;i<3;i++) posix_spawn_file_actions_addopen(&actions,i,"/dev/null",O_RDWR,0);
+    Session *s = sessions+depth;
+    int err = posix_spawn(&s->pid,argv[0],&actions,NULL,argv,environ);
+    posix_spawn_file_actions_destroy(&actions);
+    close(fd[1]);
+    if (err) { close(fd[0]); return 0; }
+    s->io = fdopen(fd[0],"r+");
+    if (!s->io) { close(fd[0]); kill(s->pid,SIGKILL); waitpid(s->pid,NULL,0); return 0; }
+    depth++;
+    return 1;
+}
+
+static void reap(int stop) {
+    Session s = sessions[--depth];
+    fclose(s.io);
+    if (stop) kill(s.pid,SIGKILL);
+    while (waitpid(s.pid,NULL,0)<0 && errno==EINTR) {}
+}
+
+static char *receive_record(void) {
+    FILE *io = sessions[depth-1].io;
+    fflush(io);
+    char *data = record(io);
+    if (!data || *data!='C') reap(!data);
+    return data ? data : strdup("EMacro failed or timed out");
+}
+
+static int resolve(char *path, const char *name) {
+    const char *home = getenv("NEPMHOME");
+    if (!home || !*name) return 0;
+    if (strstr(name,".x")) {
+        if (strlcpy(path,name,PATH_MAX)<PATH_MAX && !access(path,R_OK)) return 1;
+        if (strchr(name,'/')) return 0;
+    }
+    const char *folders[] = {"xmacros","macros","orig/xmacros",NULL};
+    for (int i=0;folders[i];i++)
+        if (snprintf(path,PATH_MAX,"%s/%s/%s%s",home,folders[i],name,strstr(name,".x")?"":".x")<PATH_MAX &&
+            !access(path,R_OK)) return 1;
+    return 0;
+}
+PROCEDURE(start_macro) {
+    char path[PATH_MAX],host[PATH_MAX],binary[PATH_MAX];
+    const char *bin = getenv("NX2_BIN");
+    snprintf(host,sizeof host,"%s/nxhost",bin);
+    snprintf(binary,sizeof binary,"%s/nxdriver.rxbin",bin);
+    char *args[] = {host,binary,path,GETSTRING(ARG1),NULL};
+    char *answer = !resolve(path,GETSTRING(ARG0)) ? strdup("EUnknown command or macro") :
+                   !launch(args) ? strdup("ECannot launch macro") : receive_record();
+    SETSTRING(RETURN,answer);
+    free(answer);
+    RESETSIGNAL
+}
+PROCEDURE(assign_macro) {
+    if (depth) fprintf(sessions[depth-1].io,"V%s=%s%c",GETSTRING(ARG0),GETSTRING(ARG1),0);
+    RESETSIGNAL
+}
+PROCEDURE(reply_macro) {
+    char *answer = NULL;
+    if (depth) {
+        if (GETINT(ARG0)==-9999) reap(1);
+        else {
+            fprintf(sessions[depth-1].io,"R%d%c",(int)GETINT(ARG0),0);
+            answer = receive_record();
+        }
+    }
+    SETSTRING(RETURN,answer ? answer : "EStopped");
+    free(answer);
+    RESETSIGNAL
+}
+
+PROCEDURE(run_filter) {
+    char script[PATH_MAX];
+    snprintf(script,sizeof script,"%s/../src/terminal/nxfilter.sh",getenv("NX2_BIN"));
+    char *args[] = {"/bin/sh",script,GETSTRING(ARG0),NULL};
+    char *result = NULL;
+    if (launch(args)) {
+        fprintf(sessions[depth-1].io,"%s\n",GETSTRING(ARG1));
+        result = receive_record();
+    }
+    SETSTRING(RETURN,result ? result : "EFilter failed");
+    free(result);
+    RESETSIGNAL
+}

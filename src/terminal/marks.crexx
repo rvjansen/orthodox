@@ -1,0 +1,170 @@
+/* Translate a selection into inclusive line and column bounds. A zero
+   left edge denotes full lines. The live line mark follows the cursor. */
+markbounds: procedure = .void expose mark anchor finish caret count starts lo hi first last
+  anchor = .int
+  finish = .int
+  caret = .int
+  count = .int
+  lo = .int
+  hi = .int
+  first = .int
+  last = .int
+  starts = .int[]
+  a = anchor
+  b = finish
+  if mark = "live" then b = caret
+  if mark = "" then do
+    a = caret
+    b = caret
+  end
+  y = lineat(a,count,starts)
+  z = lineat(b,count,starts)
+  lo = min(y,z)
+  hi = max(y,z)
+  first = 0
+  last = 0
+  if mark = "block" then do
+    x = a-starts[y]+1
+    w = b-starts[z]+1
+    first = min(x,w)
+    last = max(x,w)
+  end
+  return
+
+markedit: procedure = .string expose buffer starts count row col caret lo hi first last mark anchor finish keepMark clip hasClip
+  arg action = .string
+  count = .int
+  row = .int
+  col = .int
+  caret = .int
+  lo = .int
+  hi = .int
+  first = .int
+  last = .int
+  anchor = .int
+  finish = .int
+  keepMark = .int
+  hasClip = .int
+  starts = .int[]
+  lineset = .string[]
+  selected = .string[]
+  i = 0
+  part = ""
+  n = hi-lo+1
+  do i = 1 to count
+    lineset[i] = substr(buffer,starts[i],starts[i+1]-starts[i]-1)
+  end
+  selection = ""
+  do i = lo to hi
+    part = lineset[i]
+    if first > 0 then part = substr(part,first,max(0,min(last,length(part))-first+1))
+    selected[i-lo+1] = part
+    if i > lo then selection = selection || '0a'x
+    selection = selection || part
+  end
+  if right(lower(action),5) = ".rexx" then do
+    reply = nxnative..filter(action,c2x(selection))
+    if left(reply,1) <> "D" then return substr(reply,2)
+    hex = substr(reply,2)
+    replacement = ""
+    if length(hex) <mod> 2 <> 0 | verify(upper(hex),"0123456789ABCDEF") > 0 then return "Filter returned invalid hex"
+    do
+      replacement = x2c(hex)
+    on signal
+      return "Filter returned invalid text"
+    end
+    if pos('00'x,replacement) > 0 then return "Filter returned binary data"
+    if first = 0 then do
+      caret = starts[lo]
+      buffer = left(buffer,caret-1) || replacement || substr(buffer,starts[hi+1]-1)
+      mark = ""
+      return ""
+    end
+    offsets = .int[]
+    if indexlines(replacement,offsets) <> n then return "Block filters must preserve row count"
+    do i = 1 to n
+      selected[i] = substr(replacement,offsets[i],offsets[i+1]-offsets[i]-1)
+    end
+    action = "filter"
+  end
+  if action = "copy" | action = "cut" then do
+    clip = selection
+    hasClip = 1
+    if action = "copy" then do
+      if first = 0 then mark = ""
+      return "Copied"
+    end
+    action = "delete"
+  end
+  if action = "move" then do
+    if first > 0 & row <= hi & row+n > lo then return "Move the block to different rows"
+    if first = 0 & row >= lo & row < hi then return "Destination inside mark"
+  end
+  if action = "upper" | action = "lower" | action = "filter" then do
+    do i = lo to hi
+      part = selected[i-lo+1]
+      if action = "upper" then part = upper(part)
+      else if action = "lower" then part = lower(part)
+      if first = 0 then lineset[i] = part
+      else if length(lineset[i]) >= first then lineset[i] = left(lineset[i],first-1) || part || substr(lineset[i],last+1)
+    end
+  end
+  dest = row
+  if action = "delete" | action = "move" then do
+    if first = 0 then do
+      do i = lo to count-n
+        lineset[i] = lineset[i+n]
+      end
+      count = count-n
+      if dest >= hi then dest = dest-n
+    end
+    else do i = lo to hi
+      lineset[i] = delstr(lineset[i],first,last-first+1)
+    end
+  end
+  if action = "duplicate" | action = "move" then do
+    keepMark = 1
+    if first = 0 then do
+      dest = dest+1
+      do i = count to dest by -1
+        lineset[i+n] = lineset[i]
+      end
+      do i = 1 to n
+        lineset[dest+i-1] = selected[i]
+      end
+      count = count+n
+      mark = "line"
+    end
+    else do i = 1 to n
+      y = dest+i-1
+      if y > count then do
+        lineset[y] = ""
+        count = y
+      end
+      lineset[y] = insert(left(selected[i],last-first+1),lineset[y],col-1)
+    end
+  end
+  if count = 0 then do
+    count = 1
+    lineset[1] = ""
+  end
+  buffer = lineset[1]
+  do i = 2 to count
+    buffer = buffer || '0a'x || lineset[i]
+  end
+  count = indexlines(buffer,starts)
+  if keepMark then do
+    anchor = starts[dest]
+    finish = starts[dest+n-1]
+    if first > 0 then do
+      anchor = anchor+col-1
+      finish = finish+col-1+last-first
+    end
+    caret = starts[dest]+min(col-1,length(lineset[dest]))
+  end
+  else do
+    dest = min(lo,count)
+    caret = starts[dest]+min(col-1,length(lineset[dest]))
+    mark = ""
+  end
+  return ""

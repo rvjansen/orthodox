@@ -50,10 +50,11 @@ smoke: all
 standalone: smoke
 	build/check
 
-.PHONY: nx2 test-nx2
-nx2: build/nx2 build/keywords.dylib build/nepm.rxbin build/upper.rxbin build/xhost.rxbin
+.PHONY: nx2 test-nx2 nx2-python test-nx2-python
+nx2: build/nx2
+nx2-python: build/nx2-python build/keywords.dylib build/nepm.rxbin build/upper.rxbin build/xhost.rxbin
 
-build/nx2: src/terminal/nx2.py
+build/nx2-python: src/terminal/nx2.py
 	mkdir -p build
 	install -m 755 "$<" "$@"
 
@@ -63,7 +64,10 @@ build/%.rxbin: %.rexx
 	cd build && rxc $*.rexx && rxas $*.rxas
 
 test-nx2: nx2
-	python3 test_nx2.py
+	expect tools/test-nx2b.exp nx2
+
+test-nx2-python: nx2-python
+	sh tools/test-nx2-python.sh
 
 # Rebuild the shared engine when the optional dependency or compiler changes.
 .PHONY: check-config
@@ -87,3 +91,42 @@ build/dsl.o: dsl.c dsl.h Makefile build/syntax-config $(wildcard $(DSLSH)/codebu
 build/dslsh/libdslsyntax_editor.a: $(wildcard $(DSLSH)/codebuffer/*.[ch])
 	cmake -S "$(DSLSH)/codebuffer" -B build/dslsh -DDSLSH_BUILD_TESTS=OFF -DDSLSH_INSTALL=OFF -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/dslsh --target dslsyntax_editor --parallel 4
+
+# Parallel Level B editor, with a shared native highlighter.
+.PHONY: nx2b nx2b-console test-nx2b
+nx2b: build/nx2b
+nx2b-console: build/nx2b-console
+
+build/curses-build/rxcurses.rxplugin: tools/build-crxcurses.sh
+	sh $<
+
+build/rxnxnative.rxplugin: src/terminal/nxnative.c src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh keywords.h $(syntax_objects)
+	sh tools/build-nxnative.sh
+	clang++ -bundle build/nxnative.o $(syntax_objects) -lncurses -o $@
+
+build/nx2b.rxbin: src/terminal/curses.crexx src/terminal/files.crexx src/terminal/commands.crexx src/terminal/ring.crexx src/terminal/marks.crexx src/terminal/help.crexx src/terminal/xcommands.crexx src/terminal/nx2b.crexx build/curses-build/rxcurses.rxplugin build/rxnxnative.rxplugin
+	cat $(filter %.crexx,$^) > build/nx2b.crexx
+	cd build && rxc -i "$$PWD/curses-build;$$PWD" nx2b.crexx && rxas nx2b.rxas
+
+build/nx2b_console.rxbin: src/terminal/console.crexx src/terminal/files.crexx src/terminal/console-main.crexx
+	mkdir -p build
+	cat $^ > build/nx2b_console.crexx
+	cd build && rxc nx2b_console.crexx && rxas nx2b_console.rxas
+
+build/nx2 build/nx2b: src/terminal/nx2b.sh build/nx2b.rxbin build/nxdriver.rxbin build/nxhost
+	install -m 755 $< $@
+
+build/nx2b-console: src/terminal/nx2b.sh build/nx2b_console.rxbin
+	install -m 755 $< $@
+
+test-nx2b: nx2b nx2b-console
+	expect tools/test-nx2b.exp nx2b
+	expect tools/test-nx2b.exp nx2b-console
+
+build/nxdriver.rxbin: xhost.rexx
+	mkdir -p build
+	cp $< build/nxdriver.rexx
+	cd build && rxc nxdriver.rexx && rxas nxdriver.rxas
+
+build/nxhost: src/terminal/nxhost.c src/terminal/nxwire.h tools/build-nxnative.sh
+	sh tools/build-nxnative.sh host

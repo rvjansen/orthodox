@@ -1,0 +1,9 @@
+#!/bin/sh
+# Build from the project directory, keeping the caller's working directory.
+set -eu
+root=$(cd "$(dirname "$0")" && pwd)
+if ! output=$(ninja -C "$root" nx2 2>&1); then
+    printf '%s\n' "$output" >&2
+    exit 1
+fi
+exec "$root/build/nx2" "$@"

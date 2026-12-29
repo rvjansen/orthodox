@@ -1,0 +1,130 @@
+Contents
+Press a number to open a page.
+
+Topic                          Page
+-----------------------------------
+Contents and first steps . . . .  1
+Cursor and function keys . . . .  2
+Files and editing  . . . . . . .  3
+Line and block marks . . . . . .  4
+Search and cREXX macros  . . . .  5
+
+Home returns to this index.
+
+First steps
+Type directly in the text area.
+Press Esc for the command line.
+Enter runs the command.
+Up and Down recall past commands.
+
+Try these commands
+  e notes.txt     Open a file
+  /hello          Find text
+  42              Go to line 42
+  s               Save
+  q               Close
+
+Cursor movement
+Left / Right    One character
+Up / Down       One line
+Home / End      Start / end of line
+PgUp / PgDn     Page up / down
+Enter           Next line
+Ctrl-J          Insert blank line
+Insert          Insert / overwrite
+Backspace       Delete to the left
+Delete          Delete at cursor
+
+F2 at end of line joins the next.
+
+Function keys
+F1     Help
+F2     Split or join line
+F3     Quit current file
+F4     Save current file
+F5     Change filename
+F6     Edit another file
+F7/8   Page up / down
+F9     Undo
+F10    Redo
+F11    Previous file
+F12    Next file
+
+File commands
+e path       Open or create a file
+new          Start an empty buffer
+name path    Set the name for save
+s [path]     Save or save as
+save -LF     Write Unix line ends
+save -CRLF   Write DOS line ends
+file         Save and close
+q            Close current file
+q!           Discard without asking
+
+next / prev  Cycle open files
+
+Editing shortcuts
+Ctrl-S    Save
+Ctrl-Q    Close
+Ctrl-Z    Undo
+Ctrl-Y    Redo
+Ctrl-D    Delete line or mark
+Ctrl-K    Toggle moving line mark
+Ctrl-C    Copy to editor clipboard
+Ctrl-X    Cut to editor clipboard
+Ctrl-V    Paste above current line
+
+Quit prompt: Y discard, N stay,
+W write and close.
+Making a mark
+Use the same key at both ends.
+
+Alt-L    Mark whole lines
+Alt-B    Mark a rectangle
+Alt-U    Clear the mark
+
+You can also use the command line.
+Enter mark block at one corner,
+move to the opposite corner and
+enter mark block again. Use
+mark line for whole lines.
+
+Using a mark
+Alt-C    Copy to cursor
+Alt-M    Move to cursor
+Alt-D    Delete marked text
+
+Lines go below the current line.
+Blocks start at the cursor.
+
+Command equivalents
+  mark copy       mark move
+  mark delete     mark clear
+  mark upper      mark lower
+
+Locate and change
+/text        Find, ignoring case
+l /text/e    Match exact case
+l /text/s    Match a whole word
+Ctrl-F       Repeat last find
+
+c /old/new/     Replace once
+c /old/new/*    Replace to EOF
+
+Search from the cursor. Use top
+before a whole-file change.
+bottom goes to the last line.
+
+cREXX filters
+Use upper to capitalise the current
+line or marked text.
+
+To run your own filter, enter
+  macro path/to/filter.rexx
+
+X2 macros use ADDRESS X.
+  macro xupper
+Only run trusted macros.
+
+Undo with F9 or Ctrl-Z.
+

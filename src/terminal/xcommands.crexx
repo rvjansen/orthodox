@@ -1,0 +1,319 @@
+/* Each invocation owns a separate Classic host. Commands and editor
+   state stay in Level B, including the choice of popup action. */
+positive: procedure = .int
+  arg number = .string
+  if number = "" | length(number) > 9 | verify(number,"0123456789") > 0 then return 0
+  return (number as .int) > 0
+
+chooseitem: procedure = .int
+  arg handle = .int, title = .string, expose labels = .string[], n = .int, wantedRows = .int, wantedCols = .int, picked = .int
+  width = 0
+  height = 0
+
+  event = ""
+  do forever
+    if termsize(handle,width,height) < 0 then return 0
+    if width < 12 | height < 5 then return 0
+    frame = beginframe(0)
+    rows = min(height-4,n,wantedRows)
+    size = min(width-4,max(24,wantedCols))
+    offset = max(0,min(picked-(rows <idiv> 2)-1,n-rows))
+    y = (height-rows) <idiv> 2
+    pad = copies(" ",(width-size) <idiv> 2)
+    edge = "+" || copies("-",size) || "+"
+    x = length(pad)-1
+    call nxnative..style 1
+    call rxcurses..mvaddstr y-2,x,edge
+    call rxcurses..mvaddstr y+rows+1,x,edge
+    call nxnative..style 4
+    call rxcurses..mvaddstr y-1,x,"|" || left(displaytext(title),size) || "|"
+    do j = 1 to rows
+      call nxnative..style 1+(offset+j=picked)
+      call rxcurses..mvaddstr y+j-1,x,"|" || left(displaytext(labels[offset+j]),size) || "|"
+    end
+    call nxnative..style 3
+    call rxcurses..mvaddstr y+rows,x,"|" || left("Enter select  Esc cancel",size) || "|"
+    call nxnative..style 1
+    if present(handle,frame,y+picked-offset,length(pad)+1) < 0 then return 0
+    kind = readkey(handle,event,0)
+    if kind = 8 | kind < 0 then return 0
+    if kind <> 1 then iterate
+    select
+      when event = "Enter" | event = "Ctrl-j" then return picked
+      when event = "Escape" then return 0
+      when event = "Home" then picked = 1
+      when event = "End" then picked = n
+      when event = "Up" then picked = max(1,picked-1)
+      when event = "Down" then picked = min(n,picked+1)
+      when event = "PageUp" then picked = max(1,picked-rows)
+      when event = "PageDown" then picked = min(n,picked+rows)
+      otherwise nop
+    end
+  end
+  return 0
+
+runx: procedure = .string expose buffer caret starts count mark anchor finish lo hi first last
+  arg spec = .string, filename = .string, handle = .int, expose message = .string
+  caret = .int
+  starts = .int[]
+  count = .int
+  anchor = .int
+  finish = .int
+  lo = .int
+  hi = .int
+  first = .int
+  last = .int
+  values = .string[]
+  labels = .string[]
+  actions = .string[]
+  title = ""
+  items = 0
+  capacity = 0
+  heightWanted = 1
+  widthWanted = 24
+  initial = 1
+  name = word(spec,1)
+  params = subword(spec,2)
+  if right(lower(spec),2) = ".x" then do
+    name = spec
+    params = ""
+  end
+  packet = nxnative..start(homepath(name),params)
+  j = 0
+  changed = 0
+  do while left(packet,1) = "C"
+    if changed then do
+      count = indexlines(buffer,starts)
+      changed = 0
+    end
+    caret = max(1,min(caret,length(buffer)+1))
+    y = lineat(caret,count,starts)
+    x = caret-starts[y]+1
+    limit = count
+    if right(buffer,1) == '0a'x & y < count then limit = count-1
+    lineend = starts[y+1]-1
+    call markbounds
+    command = strip(substr(packet,2),"L")
+    if upper(word(command,1)) = "COMMAND" then command = strip(substr(command,8),"L")
+    op = upper(word(command,1))
+    p = substr(command,length(op)+2)
+    status = 0
+    failure = ""
+    select
+      when op = "EXTRACT" then do
+        field = strip(upper(strip(p)),"B","/")
+        stem = word(field,1)
+        n = 1
+        select
+          when stem = "LINE" | stem = "CURLINE" then do
+            i = y
+            if datatype(word(field,2),"W") then i = word(field,2) as .int
+            if i < 1 | i > limit then failure = "Line outside file"
+            else do
+              n = 7
+              values[1] = substr(buffer,starts[i],starts[i+1]-starts[i]-1)
+              values[2] = "1"
+              values[3] = "0"
+              values[4] = ""
+              values[5] = "0"
+              values[6] = c2x(substr(values[1],1,min(40,length(values[1]))))
+              values[7] = "0"
+            end
+          end
+          when stem = "CURSOR" then do
+            n = 6
+            values[1] = y
+            values[2] = x
+            values[3] = "1"
+            values[4] = "1"
+            values[5] = "0"
+            values[6] = y
+          end
+          when stem = "SIZE" then values[1] = limit
+          when stem = "FILENAME" | stem = "NAME" then values[1] = filename
+          when stem = "ESCAPE" then values[1] = '1b'x
+          when stem = "INSERT" then values[1] = "1"
+          when stem = "CMDLINE" then values[1] = "0"
+          when stem = "LASTMSG" then values[1] = message
+          when mark = "" & (stem = "MARK" | stem = "MARKTEXT") then n = 0
+          when stem = "MARK" then do
+            n = 7
+            values[1] = filename
+            values[2] = lo
+            values[3] = hi
+            values[4] = first
+            values[5] = last
+            values[6] = "1"
+            values[7] = "0"
+          end
+          when stem = "MARKTEXT" | stem = "LINETEXT" then do
+            base = 1
+            n = limit
+            if stem = "MARKTEXT" then do
+              base = lo
+              n = hi-lo+1
+            end
+            do j = 1 to n
+              k = base+j-1
+              values[j] = substr(buffer,starts[k],starts[k+1]-starts[k]-1)
+              if stem = "MARKTEXT" & first > 0 then values[j] = substr(values[j],first,max(0,min(last,length(values[j]))-first+1))
+            end
+          end
+          otherwise failure = "Unsupported EXTRACT" field
+        end
+        call nxnative..assign stem || ".0",n
+        do j = 1 to n
+          call nxnative..assign stem || "." || j,values[j]
+        end
+      end
+      when op = "MACRO" then do
+        failure = runx(p,filename,handle,message)
+        changed = 1
+      end
+      when wordpos(op,"MSG MESSAGE EMSG") > 0 then message = p
+      when op = "KEYIN" then do
+        buffer = insert(p,buffer,caret-1)
+        caret = caret+length(p)
+        changed = 1
+      end
+      when op = "REPLACE" then do
+        buffer = left(buffer,starts[y]-1) || p || substr(buffer,lineend)
+        caret = min(caret,starts[y]+length(p))
+        changed = 1
+      end
+      when op = "INPUT" then do
+        buffer = insert('0a'x || p,buffer,lineend-1)
+        mark = ""
+        changed = 1
+      end
+      when op = "BACKSPACE" then do
+        if x > 1 then do
+          caret = caret-1
+          buffer = delstr(buffer,caret,1)
+          changed = 1
+        end
+      end
+      when op = "JOIN" then do
+        if y >= limit then status = 1
+        else do
+          sep = ""
+          if caret < lineend then sep = " "
+          buffer = left(buffer,lineend-1) || sep || substr(buffer,lineend+1)
+          mark = ""
+          changed = 1
+        end
+      end
+      when op = "DELETE" & (p = "1" | p = "") then do
+        if limit = 1 then buffer = ""
+        else if y = limit then buffer = delstr(buffer,starts[y]-1,lineend-starts[y]+1)
+        else buffer = delstr(buffer,starts[y],starts[y+1]-starts[y])
+        mark = ""
+        count = indexlines(buffer,starts)
+        y = max(1,min(y,limit-1))
+        caret = min(starts[y]+x-1,starts[y+1]-1)
+      end
+      when wordpos(op,"UP DOWN TOP BOTTOM CURSOR") > 0 then do
+        a = upper(word(p,1))
+        b = word(p,2)
+        delta = 1
+        if a = "*" then delta = limit
+        if datatype(a,"W") then delta = a as .int
+        select
+          when op = "UP" then y = y-delta
+          when op = "DOWN" then y = y+delta
+          when op = "TOP" then y = 1
+          when op = "BOTTOM" then y = limit
+          when a = "DATA" then nop
+          when a = "EOL" then x = lineend-starts[y]+1
+          when datatype(a,"W") then do
+            if pos(left(a,1),"+-") > 0 then y = y+delta
+            else y = delta
+            if datatype(b,"W") then do
+              if pos(left(b,1),"+-") > 0 then x = x+(b as .int)
+              else x = b as .int
+            end
+          end
+          otherwise failure = "Unsupported CURSOR" p
+        end
+        if y < 1 | y > limit | x < 1 then status = 1
+        y = max(1,min(limit,y))
+        caret = min(starts[y]+max(0,x-1),starts[y+1]-1)
+      end
+      when op = "MARK" & lower(p) = "clear" then mark = ""
+      when op = "MARK" & wordpos(lower(p),"line block") > 0 then do
+        if mark <> lower(p) | anchor <> finish then anchor = caret
+        finish = caret
+        mark = lower(p)
+      end
+      when op = "WINCLEAR" | (op = "WINDOW" & upper(strip(p)) = "_RESET") then do
+        items = 0
+        capacity = 0
+      end
+      when op = "WINDOW" then do
+        status = -6
+        if positive(word(p,1)) & positive(word(p,2)) & positive(word(p,3)) then do
+          heightWanted = min(1000,word(p,1) as .int)
+          widthWanted = min(1000,word(p,2) as .int)
+          capacity = word(p,3) as .int
+          title = subword(p,4)
+          items = 0
+          initial = 1
+          status = 0
+        end
+      end
+      when op = "WINLINE" then do
+        if capacity = 0 then status = 21
+        else if items >= capacity then status = -6
+        else do
+          items = items+1
+          /* Hide escaped backslashes before finding the first literal \n. */
+          escaped = changestr("\\",p,'00'x)
+          cut = pos("\n",escaped)
+          if cut = 0 then cut = length(escaped)+1
+          label = changestr('00'x,left(escaped,cut-1),"\")
+          do j = 1 to 4
+            label = changestr('1b'x || substr("BEST",j,1),label,"")
+          end
+          labels[items] = strip(label,"T")
+          actions[items] = changestr('00'x,substr(escaped,cut+2),"\")
+        end
+      end
+      when op = "WINSELECT" then do
+        if capacity = 0 then status = 21
+        else if strip(p) = "" then initial = max(1,items)
+        else if verify(strip(p),"0123456789") > 0 then status = -6
+        else initial = max(1,min(items,strip(p) as .int))
+      end
+      when op = "WINWAIT" then do
+        status = 21
+        if strip(p) <> "" then failure = "WINWAIT GETKEY is unsupported"
+        else if items > 0 then do
+          choice = chooseitem(handle,title,labels,items,heightWanted,widthWanted,initial)
+          items = 0
+          capacity = 0
+          call nxnative..assign "WINWAIT.0","1"
+          if choice = 0 then do
+            status = 17
+            call nxnative..assign "WINWAIT.1","ESCAPE"
+          end
+          else do
+            call nxnative..assign "WINWAIT.1","ENTER"
+            packet = "C" || actions[choice]
+            if strip(packet) <> "C" then iterate
+            status = 0
+          end
+        end
+        capacity = 0
+      end
+      when op = "SETRESULT" then call nxnative..assign "RESULT",p
+      when op = "REFRESH" then nop
+      otherwise failure = "Unsupported X command" op
+    end
+    if failure <> "" then do
+      ignored = nxnative..reply(-9999)
+      return failure
+    end
+    packet = nxnative..reply(status)
+  end
+  if left(packet,1) = "E" then return substr(packet,2)
+  return ""

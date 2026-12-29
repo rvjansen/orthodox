@@ -1,0 +1,145 @@
+/* One-based offsets, including a final empty row after a trailing LF. */
+indexlines: procedure = .int
+  arg text = .string, expose starts = .int[]
+  return nxnative..lines(text,starts)
+
+lineat: procedure = .int
+  arg point = .int, count = .int, expose starts = .int[]
+  lo = 1
+  hi = count+1
+  do while hi-lo > 1
+    mid = (lo+hi) <idiv> 2
+    if starts[mid] > point then hi = mid
+    else lo = mid
+  end
+  return lo
+
+prompt: procedure = .void expose cmd editing cp historyPos historySize
+  arg initial = .string
+  editing = .int
+  cp = .int
+  historyPos = .int
+  historySize = .int
+  cmd = initial
+  editing = 1
+  cp = length(cmd)+1
+  historyPos = historySize+1
+  return
+
+commandkey: procedure = .string expose cmd editing cp historyPos historySize history
+  arg key = .string, addition = .string
+  editing = .int
+  cp = .int
+  historyPos = .int
+  historySize = .int
+  history = .string[]
+  select
+    when key = "Escape" then editing = 0
+    when key = "Enter" then do
+      editing = 0
+      if strip(cmd) <> "" then do
+        historySize = historySize+1
+        history[historySize] = cmd
+      end
+      return strip(cmd)
+    end
+    when key = "Up" | key = "Down" then do
+      historyPos = min(historySize+1,max(1,historyPos+1-2*(key="Up")))
+      cmd = ""
+      if historyPos <= historySize then cmd = history[historyPos]
+      cp = length(cmd)+1
+    end
+    when key = "Home" then cp = 1
+    when key = "End" then cp = length(cmd)+1
+    when key = "Left" then cp = max(1,cp-1)
+    when key = "Right" then cp = min(length(cmd)+1,cp+1)
+    when key = "Backspace" & cp > 1 then do
+      cp = cp-1
+      cmd = delstr(cmd,cp,1)
+    end
+    when key = "Delete" then cmd = delstr(cmd,cp,1)
+    when addition \== "" then do
+      cmd = insert(changestr('0a'x,addition," "),cmd,cp-1)
+      cp = cp+length(addition)
+    end
+    otherwise nop
+  end
+  return ""
+
+binding: procedure = .string
+  arg key = .string
+  keys = "F1 F2 F3 F4 F5 F6 F9 F10 F11 F12 Ctrl-s Ctrl-q Ctrl-z Ctrl-y Ctrl-d Ctrl-c Ctrl-x Ctrl-v Ctrl-f Ctrl-k Alt-b Alt-l Alt-c Alt-m Alt-d Alt-u"
+  actions = "help splitjoin q save name e undo redo prev next save q undo redo delete copy cut paste repfind live block line copy move delete clear"
+  n = wordpos(key,keys)
+  if n = 0 then return ""
+  if left(key,4) = "Alt-" then return "mark" word(actions,n)
+  return word(actions,n)
+
+wordchar: procedure = .int
+  arg ch = .string
+  return pos(ch,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") > 0 & length(ch) > 0
+
+locate: procedure = .string
+  arg spec = .string, change = .int, expose text = .string, expose point = .int
+  if length(spec) < 2 then return "Use l /text/ or c /old/new/*"
+  delim = left(spec,1)
+  tail = substr(spec,2)
+  stop = pos(delim,tail)
+  if stop = 0 then do
+    if change then return "Missing replacement"
+    tail = tail || delim
+    stop = length(tail)
+  end
+  needle = left(tail,stop-1)
+  if length(needle) = 0 then return "Missing search text"
+  flags = substr(tail,stop+1)
+  replacement = ""
+  if change then do
+    stop = pos(delim,flags)
+    if stop = 0 then stop = length(flags)+1
+    replacement = left(flags,stop-1)
+    flags = substr(flags,stop+1)
+  end
+  flags = lower(strip(flags))
+  if verify(flags,"cefls*") > 0 then return "Options: c e f l s *"
+  hay = text
+  if pos("e",flags) = 0 then do
+    hay = upper(text)
+    needle = upper(needle)
+  end
+  p = point
+  last = 1
+  result = ""
+  hits = 0
+  wrapped = 0
+  do forever
+    at = pos(needle,hay,p)
+    if at = 0 then do
+      if change | wrapped then leave
+      p = 1
+      wrapped = 1
+      iterate
+    end
+    after = at+length(needle)
+    beforeChar = '0a'x
+    if at > 1 then beforeChar = substr(text,at-1,1)
+    afterChar = '0a'x
+    if after <= length(text) then afterChar = substr(text,after,1)
+    p = at+1
+    if pos("f",flags)>0 & beforeChar <> '0a'x then iterate
+    if pos("l",flags)>0 & afterChar <> '0a'x then iterate
+    if pos("s",flags)>0 & (wordchar(beforeChar) | wordchar(afterChar)) then iterate
+    if change = 0 then do
+      point = after
+      return "Found"
+    end
+    if hits = 0 then point = at+length(replacement)
+    hits = hits+1
+    result = result || substr(text,last,at-last) || replacement
+    last = after
+    p = after
+    if pos("*",flags) = 0 then leave
+  end
+  if hits = 0 then return "No match"
+  text = result || substr(text,last)
+  return hits "changed"

@@ -1,0 +1,87 @@
+/* Ring order is independent of buffer identity. Undo slots use a circular
+   index per document, so switching files never mixes histories. */
+openbuffer: procedure = .string expose ring total current serial path savedPath original text point ending exists syntaxOn
+  arg filename = .string
+  total = .int
+  current = .int
+  serial = .int
+  ring = .int[]
+  path = .string[]
+  savedPath = .string[]
+  original = .string[]
+  text = .string[]
+  point = .int[]
+  ending = .string[]
+  exists = .int[]
+  syntaxOn = .int[]
+  if filename <> "" then do
+    filename = rxfs..abspath(homepath(filename))
+    do i = 1 to total
+      if path[ring[i]] == filename then do
+        current = i
+        return ""
+      end
+    end
+  end
+  content = ""
+  disk = ""
+  eol = ""
+  found = 0
+  failure = loadfile(filename,disk,content,eol,found)
+  if failure <> "" then return failure
+  serial = serial+1
+  total = total+1
+  current = total
+  ring[total] = serial
+  path[serial] = filename
+  savedPath[serial] = filename
+  original[serial] = disk
+  text[serial] = content
+  point[serial] = 1
+  ending[serial] = eol
+  exists[serial] = found
+  syntaxOn[serial] = 1
+  return ""
+
+writebuffer: procedure = .string expose ring total path savedPath original ending exists
+  arg id = .int, content = .string, target = .string
+  total = .int
+  ring = .int[]
+  path = .string[]
+  savedPath = .string[]
+  original = .string[]
+  ending = .string[]
+  exists = .int[]
+  eol = ending[id]
+  if upper(target) = "-LF" | upper(target) = "-CRLF" then do
+    eol = '0a'x
+    if upper(target) = "-CRLF" then eol = '0d0a'x
+    target = ""
+  end
+  if left(target,1) = "-" then return "Supported save options: -LF -CRLF"
+  if target = "" then target = path[id]
+  else target = rxfs..abspath(homepath(target))
+  if target = "" then return "Use save filename"
+  do j = 1 to total
+    if ring[j] <> id & path[ring[j]] == target then return "Already open in another buffer"
+  end
+  if eol == '0d0a'x then content = nxnative..crlf(content,1)
+  overwrite = 0
+  if target == savedPath[id] then overwrite = exists[id]
+  message = savefile(target,original[id],content,overwrite)
+  if message <> "" then return message
+  savedPath[id] = target
+  path[id] = target
+  exists[id] = 1
+  original[id] = content
+  ending[id] = eol
+  return ""
+
+storerevision: procedure = .void expose undoText undoPos
+  arg id = .int, revision = .int, value = .string, caret = .int
+  undoText = .string[]
+  undoPos = .int[]
+  slot = (id-1)*151+(revision <mod> 151)+1
+  undoText[slot] = value
+  undoPos[slot] = caret
+  return

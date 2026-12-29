@@ -1,0 +1,140 @@
+/* crxcurses adapter. Compiled together with nx2b.crexx. */
+options levelb
+import rxfnsb
+import rxfs
+import rxcurses
+import nxnative
+
+termopen: procedure = .int
+  locale = rxcurses..setlocale("")
+  screen = rxcurses..initscr()
+  if screen = 0 then return -1
+  call rxcurses..raw
+  call rxcurses..noecho
+  call rxcurses..keypad screen,1
+  call nxnative..setup
+  return screen
+
+termclose: procedure = .int
+  arg handle = .int
+  ignored = nxnative..scan("","","",-1)
+  call rxcurses..endwin
+  return 0
+
+termsize: procedure = .int
+  arg handle = .int, expose width = .int, expose height = .int
+  call rxcurses..getmaxyx handle,height,width
+  return 0
+
+beginframe: procedure = .string
+  arg resize = .int
+  if resize then call rxcurses..clear
+  return ""
+
+paint: procedure = .void
+  arg expose frame = .string, y = .int, value = .string, style = .int
+  call rxcurses..move y-1,0
+  call rxcurses..clrtoeol
+  if style > 0 then call nxnative..style style
+  if length(value) > 0 then call rxcurses..addstr value
+  call nxnative..style 1
+  return
+
+present: procedure = .int
+  arg handle = .int, frame = .string, y = .int, x = .int
+  call rxcurses..move y-1,x-1
+  call rxcurses..refresh
+  return 0
+
+/* ncurses leaves the xterm paste delimiters in the input stream. Keep
+   control keys in pasted text away from the editor command dispatcher. */
+readpaste: procedure = .int
+  arg handle = .int, expose event = .string
+  call rxcurses..keypad handle,0
+  call rxcurses..timeout 0
+  marker = ""
+  ch = ""
+  do i = 1 to 5
+    ch = rxcurses..getch()
+    if ch == "" then leave
+    if i = 1 then call rxcurses..timeout 40
+    marker = marker || ch
+    if marker \== left("[200~",i) then leave
+  end
+  event = ""
+  kind = 0
+  if marker == "" then do
+    event = "Escape"
+    kind = 1
+  end
+  if length(marker) = 1 then do
+    event = "Alt-" || lower(marker)
+    kind = 1
+  end
+  if marker == "[200~" then do
+    call rxcurses..timeout 1000
+    tail = ""
+    kind = 3
+    do forever
+      ch = rxcurses..getch()
+      if ch == "" then do
+        kind = -5
+        leave
+      end
+      if ch == "[ENTER]" then ch = '0a'x
+      if ch == "[BACKSPACE]" then ch = '08'x
+      tail = tail || ch
+      if tail == ('1b'x || "[201~") then leave
+      if length(tail) >= 6 then do
+        if length(event) < 16384 then event = event || left(tail,1)
+        else kind = -5
+        tail = substr(tail,2)
+      end
+    end
+  end
+  call rxcurses..timeout -1
+  call rxcurses..keypad handle,1
+  return kind
+
+readkey: procedure = .int
+  arg handle = .int, expose event = .string, pending = .int
+  if pending then call rxcurses..timeout 80
+  event = rxcurses..getch()
+  if pending then do
+    call rxcurses..timeout -1
+    if event == "" then return 0
+  end
+  if event == '1b'x then return readpaste(handle,event)
+  if event == "" then return 8
+  if event == "[RESIZE]" then return 4
+  if event == '03'x then do
+    event = "Ctrl-c"
+    return 1
+  end
+  select
+    when event == '11'x then event = "Ctrl-q"
+    when event == '13'x then event = "Ctrl-s"
+    when event == '09'x then event = "Tab"
+    when event == "[FIND]" then event = "Ctrl-j"
+    when event == "[IC]" then event = "Insert"
+    when event == "[DC]" then event = "Delete"
+    when event == "[NPAGE]" then event = "PageDown"
+    when event == "[PPAGE]" then event = "PageUp"
+    when length(event) = 1 then do
+      if c2d(event) < 32 then do
+        event = "Ctrl-" || d2c(c2d(event)+96)
+        return 1
+      end
+      return 2
+    end
+    otherwise do
+      if length(event) < 3 then return 0
+      event = substr(event,2,1) || lower(substr(event,3,length(event)-3))
+    end
+  end
+  return 1
+
+
+decodecrlf: procedure = .string
+  arg content = .string
+  return nxnative..crlf(content,0)

@@ -1,0 +1,81 @@
+/* Parallel nx2 terminal prototype. All offsets are one-based scalar positions. */
+
+/* Never pass file contents through as terminal control sequences. */
+displaytext: procedure = .string
+  arg value = .string
+  result = ""
+  do i = 1 to length(value)
+    ch = substr(value,i,1)
+    code = c2d(ch)
+    if code < 32 | (code >= 127 & code < 160) then ch = "."
+    if code >= 768 & code <= 879 then ch = "?"
+    if code >= 4352 then ch = "?"
+    result = result || ch
+  end
+  return result
+
+/* Stage in a new sibling directory. Never truncate the original in place. */
+savefile: procedure = .string
+  arg path = .string, original = .string, content = .string, existed = .int
+  data = content as .binary
+  bytes = 0
+  assembler blen bytes,data
+  if rxfs..pathkind(path) <> existed then return "File changed on disk"
+  stage = path || ".nx2b-save"
+  if rxfs..mkdir(stage) <> 0 then return "Cannot create save directory"
+  temp = stage || "/buffer"
+  message = "Save failed"
+  do
+    status = 0
+    if existed then status = rxfs..copy(path,temp)
+    if status = 0 then do
+      written = writebinary(temp,data)
+      if written = bytes then do
+        if existed then do
+          if (readbinary(path) as .string) == original then status = rxfs..rename(temp,path)
+          else do
+            status = -1
+            message = "File changed on disk"
+          end
+        end
+        else status = rxfs..move(temp,path)
+        if status = 0 then message = ""
+      end
+    end
+  on signal
+    message = "Save failed"
+  end
+  ignored = rxfs..delete(temp)
+  ignored = rxfs..rmdir(stage)
+  return message
+
+loadfile: procedure = .string
+  arg path = .string, expose original = .string, expose buffer = .string, expose eol = .string, expose existed = .int
+  original = ""
+  existed = 0
+  if path <> "" then existed = rxfs..pathkind(path)
+  if existed <> 0 & existed <> 1 then return "Expected a regular file or a new filename"
+  if existed then do
+    source = .rxfs..source(path,2147483647)
+    if source.status() <> 1 then return "Cannot read file"
+    do
+      original = source.bytes() as .string
+    on signal
+      return "Expected UTF-8 text"
+    end
+    if pos('00'x,original) > 0 then return "Binary file"
+  end
+  eol = '0a'x
+  if pos('0d'x,original) = 0 then do
+    buffer = original
+    return ""
+  end
+  eol = '0d0a'x
+  buffer = decodecrlf(original)
+  if pos('0d'x,buffer) > 0 then return "Unsupported or mixed line endings"
+  return ""
+
+homepath: procedure = .string
+  arg name = .string
+  if name = "~" | left(name,2) = "~/" then return getenv("HOME") || substr(name,2)
+  return name

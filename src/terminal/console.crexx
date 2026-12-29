@@ -1,0 +1,50 @@
+/* rxconsole adapter. Compiled together with console-main.crexx. */
+options levelb
+import rxfnsb
+import rxfs
+import rxconsole
+
+termopen: procedure = .int
+  return rxconsole..open(9)
+
+termclose: procedure = .int
+  arg handle = .int
+  return rxconsole..close(handle)
+
+termsize: procedure = .int
+  arg handle = .int, expose width = .int, expose height = .int
+  return rxconsole..size(handle,width,height)
+
+beginframe: procedure = .string
+  arg resize = .int
+  if resize then return '1b'x || "[?25l" || '1b'x || "[2J"
+  return '1b'x || "[?25l"
+
+paint: procedure = .void
+  arg expose frame = .string, y = .int, value = .string, style = .int
+  csi = '1b'x || "["
+  frame = frame || csi || y || ";1H" || csi || "K"
+  if style = 1 then frame = frame || csi || "1;37;44m"
+  if style = 2 then frame = frame || csi || "7m"
+  frame = frame || value
+  if style > 0 then frame = frame || csi || "0m"
+  return
+
+present: procedure = .int
+  arg handle = .int, frame = .string, y = .int, x = .int
+  csi = '1b'x || "["
+  return rxconsole..write(handle,frame || csi || y || ";" || x || "H" || csi || "?25h")
+
+readkey: procedure = .int
+  arg handle = .int, expose event = .string
+  fields = .int[]
+  kind = rxconsole..poll(handle,-1,fields,event)
+  if kind = 1 & fields[5] = 4 then event = "Ctrl-" || event
+  return kind
+
+
+decodecrlf: procedure = .string
+  arg content = .string
+  decoded = changestr('0d0a'x,content,'0a'x)
+  if changestr('0a'x,decoded,'0d0a'x) \== content then return '0d'x
+  return decoded

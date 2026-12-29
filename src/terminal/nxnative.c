@@ -1,0 +1,207 @@
+/* Terminal-only RXPA bridge to the existing keyword/DSLSH scanner.
+   crxcurses and this module share the process's system ncurses screen. */
+#include <wchar.h>
+#include <ncurses.h>
+#include <stdlib.h>
+#include <string.h>
+#include "crexxpa.h"
+#include "keywords.h"
+
+static KeywordSet *syntax;
+static const ColourSpan *spans;
+static size_t span_count;
+static short pairs[256];
+static int next_pair, colours;
+/* Translate CRLF in one pass. A lone CR is the invalid-input marker. */
+PROCEDURE(convert_eol) {
+    const char *src = GETSTRING(ARG0);
+    int encode = GETINT(ARG1);
+    size_t bytes = strlen(src);
+    if (encode) for (const char *p = src; *p; ++p) bytes += *p == '\n';
+    char *out = malloc(bytes+1);
+    if (!out) RETURNSIGNAL(SIGNAL_FAILURE,"Cannot allocate newline conversion buffer")
+    char *dst = out;
+    while (*src) {
+        if (encode) {
+            if (*src == '\n') *dst++ = '\r';
+        } else if (*src == '\r' && src[1] == '\n') ++src;
+        else if (*src == '\n' || *src == '\r') {
+            dst = out;
+            *dst++ = '\r';
+            break;
+        }
+        *dst++ = *src++;
+    }
+    *dst = 0;
+    SETSTRING(RETURN,out);
+    free(out);
+    RESETSIGNAL
+}
+
+
+static short pair_for(int bg, int fg) {
+    static const int pc[] = {0,4,2,6,1,5,3,7,8,12,10,14,9,13,11,15};
+    if (!colours) return 0;
+    int ink = fg < 0 ? 15 : pc[fg];
+    if (COLORS >= 256 && (fg == 10 || fg == 11)) ink = fg == 10 ? 120 : 51;
+    int paper = bg < 0 ? (COLORS >= 256 ? 18 : COLOR_BLUE) : pc[bg];
+    for (int i = 8; i < next_pair; ++i)
+        if (pairs[i] == (bg+1)*17+fg+1) return i;
+    if (next_pair >= COLOR_PAIRS || next_pair >= 256) return 1;
+    if (init_pair(next_pair, ink % COLORS, paper % COLORS) == ERR) return 1;
+    pairs[next_pair] = (bg+1)*17+fg+1;
+    return next_pair++;
+}
+
+PROCEDURE(setup) {
+    /* Preserve LF (Ctrl-J) separately from CR through crxcurses. */
+    nonl();
+    define_key("\n",KEY_FIND);
+    colours = has_colors() && start_color() == OK && COLORS >= 8 && COLOR_PAIRS >= 8;
+    if (colours) {
+        short blue = COLORS >= 256 ? 18 : COLOR_BLUE;
+        init_pair(1,COLOR_WHITE,blue);
+        init_pair(2,COLOR_WHITE,COLORS >= 256 ? 244 : COLOR_BLACK);
+        init_pair(3,COLOR_WHITE,COLORS >= 256 ? 30 : COLOR_CYAN);
+        init_pair(4,COLOR_CYAN,blue);
+        init_pair(5,COLOR_YELLOW,blue);
+        init_pair(6,COLOR_GREEN,blue);
+        init_pair(7,COLORS >= 256 ? 249 : COLOR_WHITE,blue);
+        next_pair = 8;
+        bkgd(COLOR_PAIR(1) | A_BOLD);
+    }
+    RESETSIGNAL
+}
+
+PROCEDURE(scan_text) {
+    if (GETINT(ARG(3))) {
+        keywords_close(syntax);
+        syntax = NULL;
+        if (GETINT(ARG(3)) > 0) syntax = keywords_open(GETSTRING(ARG0),GETSTRING(ARG1));
+    }
+    const char *text = GETSTRING(ARG2);
+    span_count = 0;
+    spans = syntax ? keywords_scan(syntax,text,strlen(text),0,&span_count) : NULL;
+    SETINT(RETURN,keywords_status(syntax));
+    RESETSIGNAL
+}
+
+/* RXPA arrays are zero-based, editor offsets and rows are one-based.
+   Count UTF-8 leading bytes once instead of repeatedly searching by scalar. */
+PROCEDURE(line_index) {
+    const unsigned char *text = (const unsigned char *)GETSTRING(ARG0);
+    size_t rows = 1, index = 0, pos = 1;
+    for (const unsigned char *s = text; *s; ++s) rows += *s == '\n';
+    SETARRAYHI(ARG1,rows+1);
+    SETIARRAY(ARG1,index++,1);
+    for (; *text; ++text) {
+        if ((*text & 0xc0) != 0x80) ++pos;
+        if (*text == '\n') SETIARRAY(ARG1,index++,pos);
+    }
+    SETIARRAY(ARG1,index,pos+1);
+    SETINT(RETURN,rows);
+    RESETSIGNAL
+}
+
+/* Cursor, tabs, clipping, syntax and marks must all use the same cell map. */
+static int glyph(const char **s, wchar_t *ch, int cell) {
+    int len = mbtowc(ch,*s,MB_CUR_MAX);
+    if (len <= 0) { *ch = L'?'; len = 1; }
+    *s += len;
+    if (*ch == L'\t') return 8-cell%8;
+    int width = wcwidth(*ch);
+    if (width < 0) { *ch = L'.'; return 1; }
+    return width;
+}
+
+PROCEDURE(cells) {
+    const char *s = GETSTRING(ARG0);
+    int cell = 0;
+    wchar_t ch;
+    while (*s) cell += glyph(&s,&ch,cell);
+    SETINT(RETURN,cell);
+    RESETSIGNAL
+}
+
+PROCEDURE(draw_line) {
+    int y = GETINT(ARG0), x = GETINT(ARG1), scroll = GETINT(ARG2);
+    const char *s = GETSTRING(ARG(3));
+    size_t start = GETINT(ARG(4));
+    int first = GETINT(ARG(5)), last = GETINT(ARG(6));
+    int area = COLS-x-1;
+    if (y < 0 || y >= LINES || x < 0 || area <= 0) return;
+    size_t low = 0, high = span_count;
+    while (low < high) {
+        size_t mid = low+(high-low)/2;
+        if (spans[mid].start+spans[mid].length <= start) low = mid+1;
+        else high = mid;
+    }
+    int cell = 0, col = 1;
+    move(y,x);
+    while (*s && cell < scroll+area) {
+        wchar_t ch;
+        const char *begin = s;
+        int width = glyph(&s,&ch,cell);
+        int left = cell-scroll;
+        cell += width;
+        size_t at = start+col-1;
+        int marked = first == 0 || (first > 0 && col >= first && col <= last);
+        ++col;
+        if (cell <= scroll) continue;
+        while (low < span_count && spans[low].start+spans[low].length <= at) ++low;
+        int pair = 1, bold = 1;
+        if (marked) pair = 2;
+        else if (low < span_count && spans[low].start <= at) {
+            ColourSpan span = spans[low];
+            int fg = span.fg;
+            if (span.bg < 0 && fg >= 0 && fg < 7) fg += 8;
+            bold = fg >= 8 || fg < 0;
+            pair = pair_for(span.bg,fg);
+        }
+        attrset((colours ? COLOR_PAIR(pair) : (marked ? A_REVERSE : 0)) | (bold ? A_BOLD : 0));
+        if (ch == L'\t' || left < 0 || left+width > area) {
+            for (int j = left < 0 ? 0 : left; j < area && j < left+width; ++j) addch(' ');
+        } else {
+            if (ch == L'.' || ch == L'?') addch(ch); else addnstr(begin,(int)(s-begin));
+        }
+    }
+    if (first == 0) {
+        attrset((colours ? COLOR_PAIR(2) : A_REVERSE) | A_BOLD);
+        for (int j = cell < scroll ? 0 : cell-scroll; j < area; ++j) addch(' ');
+    }
+    attrset((colours ? COLOR_PAIR(1) : 0) | A_BOLD);
+    RESETSIGNAL
+}
+
+/* Keep the gutter lighter than the bold editor text. */
+PROCEDURE(gutter) {
+    int y = GETINT(ARG0), active = GETINT(ARG1), width = GETINT(ARG2);
+    if (y >= 0 && y < LINES && width > 0 && COLS >= width) {
+        mvaddstr(y,width-1,"│");
+        mvchgat(y,0,width,active ? A_BOLD : A_NORMAL,colours ? (active ? 6 : 7) : 0,NULL);
+    }
+    RESETSIGNAL
+}
+
+PROCEDURE(set_style) {
+    int n = GETINT(ARG0);
+    if (n >= 1 && n <= 6)
+        attrset((colours ? COLOR_PAIR(n) : (n==2 || n==4 ? A_REVERSE : 0)) | A_BOLD);
+    RESETSIGNAL
+}
+
+#include "nxsession.h"
+LOADFUNCS
+ADDPROC(convert_eol,"nxnative.crlf","b",".string","text=.string,encode=.int");
+ADDPROC(gutter,"nxnative.gutter","b",".void","y=.int,active=.int,width=.int");
+ADDPROC(run_filter,"nxnative.filter","b",".string","path=.string,data=.string");
+ADDPROC(start_macro,"nxnative.start","b",".string","name=.string,params=.string");
+ADDPROC(assign_macro,"nxnative.assign","b",".void","name=.string,value=.string");
+ADDPROC(reply_macro,"nxnative.reply","b",".string","status=.int");
+ADDPROC(setup,"nxnative.setup","b",".void","");
+ADDPROC(scan_text,"nxnative.scan","b",".int","root=.string,name=.string,text=.string,reload=.int");
+ADDPROC(line_index,"nxnative.lines","b",".int","text=.string,expose offsets=.int[]");
+ADDPROC(cells,"nxnative.cells","b",".int","text=.string");
+ADDPROC(draw_line,"nxnative.draw","b",".void","y=.int,x=.int,scroll=.int,text=.string,offset=.int,first=.int,last=.int");
+ADDPROC(set_style,"nxnative.style","b",".void","style=.int");
+ENDLOADFUNCS
