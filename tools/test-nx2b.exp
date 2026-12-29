@@ -330,6 +330,16 @@ if ft.1 <> 'TXT' | name.1 <> ring.2 then exit 13
     file delete $bad
     command xupper
     see "HELLO"
+    command "colour"
+    see "Choose a colour"
+    send -- "\r"
+    see "greenSAY"
+    command undo
+    see "===>"
+    command "macro colour.crexx"
+    see "Choose a colour"
+    send -- "\033"
+    see "HELLO"
     command "chooser red blue"
     see "Make a selection"
     send -- "\033OB\r"

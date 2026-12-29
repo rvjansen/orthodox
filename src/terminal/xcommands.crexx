@@ -105,7 +105,7 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
   initial = 1
   name = word(spec,1)
   params = subword(spec,2)
-  if right(lower(spec),2) = ".x" then do
+  if right(lower(spec),2) = ".x" | right(spec,6) = ".crexx" then do
     name = spec
     params = ""
   end

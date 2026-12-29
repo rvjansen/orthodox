@@ -655,7 +655,7 @@ private final class EditorScroller: NSScroller {
     @objc func runMacro(_ sender: Any) {
         let panel = NSOpenPanel()
         panel.prompt = "Run"
-        panel.message = "Choose a trusted X2 (.x), cREXX (.rexx) or EPM (.E) macro to change the selection or current line."
+        panel.message = "Choose a trusted X2 (.x), Level B (.crexx), filter (.rexx) or EPM (.E) macro to change the selection or current line."
         if panel.runModal() == .OK, let url = panel.url {
             performCommand("macro " + url.path)
         }
@@ -679,6 +679,7 @@ private final class EditorScroller: NSScroller {
         g 42         Go to line 42
         upper      Uppercase selection or line
         link path.e     Load E commands
+        colour     Run a Level B popup macro
         macro path.rexx     Run a trusted cREXX filter
         macro xupper     Run an X2 .x macro
         """
@@ -929,7 +930,7 @@ private final class EditorScroller: NSScroller {
         case "macro":
             guard view.isEditable else { throw Failure("Macro already running") }
             if arg != "upper" && !["e","rexx"].contains(path.pathExtension.lowercased()) {
-                try runX(arg.contains("/") && path.pathExtension.lowercased()=="x" ? path.path : arg)
+                try runX(arg.contains("/") && ["x","crexx"].contains(path.pathExtension.lowercased()) ? path.path : arg)
                 return
             }
             if path.pathExtension.lowercased() == "e" {
@@ -959,14 +960,9 @@ private final class EditorScroller: NSScroller {
                 }
             }
         case "error":
-            if let name = tokens.first, name.range(of:"^[A-Za-z0-9_]+$",options:.regularExpression) != nil {
-                let root = projectRoot
-                if ["xmacros","macros","orig/xmacros"].contains(where:{
-                    FileManager.default.fileExists(atPath:root+"/"+$0+"/"+name.lowercased()+".x")
-                }) {
-                    try runX(request)
-                    return
-                }
+            if let name = tokens.first, !name.contains("."), namedMacroPath(String(name)) != nil {
+                try runX(request)
+                return
             }
             throw Failure(arg)
         default: throw Failure(arg)

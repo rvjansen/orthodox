@@ -122,9 +122,9 @@ line or marked text.
 To run your own filter, enter
   macro path/to/filter.rexx
 
-X2 macros use ADDRESS X.
+Classic and Level B use ADDRESS X.
   macro xupper
+  colour
 Only run trusted macros.
-
 Undo with F9 or Ctrl-Z.
 

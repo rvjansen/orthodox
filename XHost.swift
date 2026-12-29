@@ -7,6 +7,19 @@ func xMacro(_ spec: String, text: String, range: NSRange, filename: String) thro
     return doc.edit
 }
 
+func namedMacroPath(_ name: String) -> String? {
+    guard name.range(of:"^[A-Za-z0-9_]+([.]([xX]|crexx))?$",options:.regularExpression) != nil else { return nil }
+    let base = name.lowercased()
+    let files = base.contains(".") ? [base] : [base+".x",base+".crexx"]
+    for file in files {
+        for dir in ["xmacros","macros","orig/xmacros"] {
+            let path = projectRoot+"/"+dir+"/"+file
+            if FileManager.default.fileExists(atPath:path) { return path }
+        }
+    }
+    return nil
+}
+
 private struct Window {
     let title: String, cols: Int, capacity: Int
     var items = [String](), actions = [String](), selected = 0
@@ -217,17 +230,13 @@ private final class XDocument {
             args = String(spec.dropFirst(name.count+1))
             path = (name as NSString).expandingTildeInPath
             if !path.hasPrefix("/") {
-                guard name.range(of:"^[A-Za-z0-9_]+(\\.[xX])?$",options:.regularExpression) != nil else {
-                    throw Failure("Use a macro name or absolute .x path")
+                guard let resolved = namedMacroPath(name) else {
+                    throw Failure("X macro not found: "+spec)
                 }
-                let file = (name as NSString).deletingPathExtension.lowercased()+".x"
-                for dir in ["xmacros","macros","orig/xmacros"] {
-                    path = projectRoot+"/"+dir+"/"+file
-                    if fm.fileExists(atPath:path) { break }
-                }
+                path = resolved
             }
         }
-        guard path.lowercased().hasSuffix(".x"), fm.isReadableFile(atPath:path) else {
+        guard path.lowercased().hasSuffix(".x") || path.hasSuffix(".crexx"), fm.isReadableFile(atPath:path) else {
             throw Failure("X macro not found: "+spec)
         }
         let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -306,6 +315,9 @@ func testXHost() throws {
     let picked = try macro("chooser red green blue","😀",2,selection:1)
     let cancelled = try macro("chooser red green blue","")
     precondition(picked.text == "😀green" && picked.offset == 7 && cancelled.text.isEmpty)
+    let colour = try macro("colour","[]",1,selection:1)
+    let escape = try macro("colour.crexx","[]",1)
+    precondition(colour.text == "[green]" && escape.text == "[]" && escape.offset == 1)
     let menu = try macro("datemenu","")
     precondition(menu.menuOperations?.count == 4)
     let date = DateFormatter()

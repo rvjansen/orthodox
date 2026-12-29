@@ -80,14 +80,19 @@ static char *receive_record(void) {
 static int resolve(char *path, const char *name) {
     const char *home = getenv("NEPMHOME");
     if (!home || !*name) return 0;
-    if (strstr(name,".x")) {
+    const char *ext = strrchr(name,'.');
+    int explicit_name = ext && (!strcmp(ext,".x") || !strcmp(ext,".crexx"));
+    if (explicit_name) {
         if (snprintf(path,PATH_MAX,"%s",name)<PATH_MAX && !access(path,R_OK)) return 1;
         if (strchr(name,'/')) return 0;
     }
     const char *folders[] = {"xmacros","macros","src/terminal/xmacros","orig/xmacros",NULL};
-    for (int i=0;folders[i];i++)
-        if (snprintf(path,PATH_MAX,"%s/%s/%s%s",home,folders[i],name,strstr(name,".x")?"":".x")<PATH_MAX &&
-            !access(path,R_OK)) return 1;
+    const char *suffixes[] = {explicit_name ? "" : ".x", explicit_name ? NULL : ".crexx", NULL};
+    for (int j=0;suffixes[j];j++) {
+        for (int i=0;folders[i];i++)
+            if (snprintf(path,PATH_MAX,"%s/%s/%s%s",home,folders[i],name,suffixes[j])<PATH_MAX &&
+                !access(path,R_OK)) return 1;
+    }
     return 0;
 }
 PROCEDURE(start_macro) {

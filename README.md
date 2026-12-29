@@ -178,6 +178,9 @@ If middleware or the parser is unavailable, **EPM fallback** appears. Use
 
 ## X2 macros in both editors
 
+See the [macro manual](doc/macros.md) for the complete bundled command list,
+lookup order and examples of writing each macro type.
+
 Press Esc, type `xupper` or `macro xupper`, and press Return. The example
 [xmacros/xupper.x](xmacros/xupper.x) reads the current line through EXTRACT
 and replaces it using Classic REXX. In nepm you can also choose an .x file
@@ -228,8 +231,8 @@ inserts DD/MM/YY and `date u` inserts MM/DD/YY. Classic uses fixed formats
 independent of system regional settings.
 
 In nx2, mark two lines containing 2 and 4 with `mark line` on each,
-move to a blank line, then type `sum`. You can also use `avg`, `median` or `sdev`. Each macro calls
-`markstat.x` to insert 6. Undo restores the previous text.
+move to a blank line, then type `sum`. You can also use `avg`, `median` or `sdev`. Each calls
+`markstat.x` with its own operation. For these numbers, `sum` inserts 6. Undo restores the previous text.
 
 `xhost.rexx` runs the source in the cREXX Classic runtime with X as its
 initial address environment. Both editors use `src/terminal/nxhost.c` and libcrexxsaa.
@@ -247,6 +250,50 @@ line marks. It returns a caret after execution. Popup keyboard interception (WIN
 OS/2 services, .CMD execution and full file-ring control are unsupported.
 Only run trusted macros. They run as your user, and discarding a failed
 buffer edit cannot reverse external side effects.
+
+## Interactive cREXX Level B macros
+
+In either editor, run `colour` to try
+[xmacros/colour.crexx](xmacros/colour.crexx). Green is selected initially.
+Confirm to insert the colour at the cursor or cancel to leave the text alone.
+
+Save your own macro in `xmacros/` or `macros/` with a lowercase
+`.crexx` extension. Type the base name as a command. Built-ins take priority,
+then Classic `.x` macros, then Level B `.crexx` macros. Use `macro colour.crexx`
+to select the Level B version explicitly. An absolute path also works.
+Both editors share a per-user cache of compiled Level B macros. The first
+run of a new source version takes a few seconds while rxc and rxas run.
+Subsequent runs reuse the binary and start a fresh VM with the same X
+command handler as Classic macros.
+
+The cache stores source snapshots and binaries in `nepm-macros-<uid>` under
+`$TMPDIR` (default `/tmp`) or in `%LOCALAPPDATA%/nepm-macros` on Windows.
+Changing the source or updating rxc, rxas or library.rxbin invalidates the
+cached build. If you update other imported modules, clear the cache manually
+with both editors closed.
+
+Use `address X` for each editor command. To receive a value from the host,
+initialize a variable and expose it on the command that returns the value.
+
+```rexx
+options levelb
+main: procedure = .int
+  result = ""
+  address X "WINDOW 2 32 2 Pick a word"
+  address X "WINLINE Yes\nSETRESULT yes"
+  address X "WINLINE No\nSETRESULT no"
+  address X "WINWAIT" expose result
+  if rc = 17 then return 0
+  if rc <> 0 then return rc
+  address X "KEYIN" result
+  return rc
+```
+
+Check RC before issuing another command. Returning zero commits the edits.
+A nonzero macro return code discards the buffer changes. To read arguments,
+declare `arg argv = .string[]` immediately after the procedure header.
+The host supplies the source path in `argv[1]` and the argument string in
+`argv[2]`.
 
 ## cREXX filters
 

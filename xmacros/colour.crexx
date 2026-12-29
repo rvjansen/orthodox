@@ -1,0 +1,14 @@
+/* Run with colour */
+options levelb
+main: procedure = .int
+  result = ""
+  address X "WINDOW 3 40 3 Choose a colour"
+  address X "WINLINE Red\nSETRESULT red"
+  address X "WINLINE Green\nSETRESULT green"
+  address X "WINLINE Blue\nSETRESULT blue"
+  address X "WINSELECT 2"
+  address X "WINWAIT" expose result
+  if rc = 17 then return 0
+  if rc <> 0 then return rc
+  address X "KEYIN" result
+  return rc
