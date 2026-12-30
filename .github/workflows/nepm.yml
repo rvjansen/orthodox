@@ -20,9 +20,19 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      # WinUI's PRI tasks come from the Visual Studio installation.
+      - uses: microsoft/setup-msbuild@v2
+        with:
+          vs-version: '[17.0,18.0)'
+          msbuild-architecture: x64
+      - name: Show selected build tools
+        run: |
+          dotnet --version
+          msbuild -version
       - run: cmake -S gui -B build/syntax -A x64 "-DCMAKE_INSTALL_PREFIX=$PWD/build"
       - run: cmake --build build/syntax --config Release --target install
-      - run: dotnet build windows/Nepm.csproj -c Release -p:Platform=x64
+      - name: Restore and build WinUI editor
+        run: msbuild windows/Nepm.csproj -restore -m -p:Configuration=Release -p:Platform=x64
       - name: Run WinUI editor smoke test
         timeout-minutes: 3
         shell: pwsh
