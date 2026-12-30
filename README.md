@@ -37,7 +37,7 @@ The original graphical nepm app uses macOS AppKit. See the
 [GTK4 and WinUI 3 prototypes](#gtk4-and-winui-3-prototypes) for other platforms.
 
 Install the Xcode command line tools, Ninja 1.10 or later and CMake. Put
-a matching set of cREXX `rxc`, `rxas`, `rxvm` and `rxvme` tools on PATH.
+a matching set of cREXX `rxc`, `rxas`, `rxvm` and `rxforge` tools on PATH.
 Both editors use the cREXX headers and libraries described in the
 [terminal build notes](#building-nx2). Terminal tests use Expect.
 From the project directory run
@@ -52,7 +52,7 @@ open -n build/nepm.app
 | --- | --- |
 | `ninja` | Both editors and their shared runtime components |
 | `ninja nepm` | Build and ad hoc sign `build/nepm.app` |
-| `ninja nx2` | Build the crxcurses terminal editor `build/nx2` without Swift |
+| `ninja nx2` | Build `build/nx2` and `build/nx2b` without Swift |
 | `ninja nx2b-console` | Build the single-file rxconsole fallback |
 | `ninja test` | Run both product test suites |
 | `ninja smoke` | Run the standalone AppKit document smoke test |
@@ -491,7 +491,14 @@ ninja nx2
 The first build clones the pinned crxcurses revision into
 `build/crxcurses-work` and uses CMake and system ncurses to build the plugin.
 Set `CRXCURSES_SOURCE_DIR` to an existing patched checkout to build offline.
-Use matching cREXX tools on PATH, including `rxvme`. The plugin build
+On macOS, both `ninja` and `make` build the same native editor under
+two names, `build/nx2` and `build/nx2b`. Run either directly to skip the
+development launcher's build check. The build uses `rxforge` beside `rxc`,
+the Forge standard library, the static rxfs provider and the cREXX runtime
+archives. It links crxcurses and the editor bridge into the executable.
+Classic macros still use the separate macro host.
+
+Linux uses `rxvme` to run the terminal editor. The plugin build
 infers the cREXX build directory from `rxc` and the source directory from
 CMakeCache.txt. Set `CREXX_SOURCE_DIR` and `CREXX_BUILD_DIR` explicitly
 for other layouts. Rebuild the plugin if the runtime ABI changes.

@@ -63,7 +63,7 @@ standalone: smoke
 	build/check
 
 .PHONY: nx2 test-nx2
-nx2: build/nx2
+nx2: build/nx2 build/nx2b
 build/%.rxbin: %.rexx
 	mkdir -p build
 	cp "$<" build/$*.rexx
@@ -118,8 +118,20 @@ build/nx2b_console.rxbin: src/terminal/console.crexx src/terminal/files.crexx sr
 	cd build && rxc nx2b_console.crexx && rxas nx2b_console.rxas
 	test -s $@ && touch -c $@
 
+ifeq ($(shell uname -s),Darwin)
+all: nx2
+forge_bin := $(dir $(realpath $(shell command -v rxc)))
+forge_inputs := $(addprefix $(forge_bin),rxforge librxstdlib_forge.a librxvml.a providers/rxfs.a)
+build/nx2: build/nx2b.rxbin src/terminal/macmain.c tools/forge-nx2.sh tools/crexx-paths.sh $(syntax_objects) $(forge_inputs) | build/nxdriver.rxbin build/nxhost
+	sh tools/forge-nx2.sh $(syntax_objects)
+
+build/nx2b: build/nx2
+	install -m 755 $< $@
+else
 build/nx2 build/nx2b: src/terminal/nx2b.sh build/nx2b.rxbin build/nxdriver.rxbin build/nxhost
 	install -m 755 $< $@
+
+endif
 
 build/nx2b-console: src/terminal/nx2b.sh build/nx2b_console.rxbin
 	install -m 755 $< $@

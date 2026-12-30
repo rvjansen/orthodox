@@ -36,7 +36,11 @@ rule install
 rule executable
   command = install -m 755 $in $out
   description = Install $out
-build build/nx2: executable src/terminal/nx2b.sh | build/nx2b.rxbin build/nxdriver.rxbin build/nxhost
+rule terminal_programs
+  command = make build/nx2 build/nx2b
+  description = Build nx2 and nx2b
+  restat = 1
+build build/nx2 build/nx2b: terminal_programs build/nx2b.rxbin build/nxdriver.rxbin build/nxhost src/terminal/macmain.c tools/forge-nx2.sh src/terminal/nx2b.sh always
 build nx2: phony build/nx2
 
 rule swift
@@ -95,7 +99,6 @@ build build/nx2b.rxbin | build/nx2b.crexx build/nx2b.rxas: levelb_terminal src/t
   imports = -i "$$PWD/curses-build;$$PWD"
 build build/nx2b_console.rxbin | build/nx2b_console.crexx build/nx2b_console.rxas: levelb_terminal src/terminal/console.crexx src/terminal/files.crexx src/terminal/console-main.crexx
   name = nx2b_console
-build build/nx2b: executable src/terminal/nx2b.sh | build/nx2b.rxbin build/nxdriver.rxbin build/nxhost
 build build/nx2b-console: executable src/terminal/nx2b.sh | build/nx2b_console.rxbin
 build nx2b: phony build/nx2b
 build nx2b-console: phony build/nx2b-console
