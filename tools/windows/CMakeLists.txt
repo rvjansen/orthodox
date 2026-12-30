@@ -62,6 +62,16 @@ target_sources(nxhost PRIVATE "${importlib}")
 target_link_libraries(nxhost PRIVATE "${importlib}")
 
 if(NOT CMAKE_CROSSCOMPILING)
+    # Compile both programs with the same installation used by the smoke test.
+    find_program(NX2_RXVME NAMES rxvme.exe REQUIRED)
+    get_filename_component(tools "${NX2_RXVME}" DIRECTORY)
+    set(macro_modules "")
+    foreach(module llcbrowser llccompiler llcdynamic llctarget)
+        if(NOT EXISTS "${tools}/${module}.rxbin")
+            message(FATAL_ERROR "Missing ${tools}/${module}.rxbin. Install the cREXX Level C modules for X macros or set NX2_RXVME to a complete runtime.")
+        endif()
+        list(APPEND macro_modules "${tools}/${module}.rxbin")
+    endforeach()
     set(parts curses files commands profile ring marks help xcommands nx2b)
     set(inputs "")
     foreach(part IN LISTS parts)
@@ -69,14 +79,14 @@ if(NOT CMAKE_CROSSCOMPILING)
     endforeach()
     add_custom_command(OUTPUT nx2b.rxbin
         COMMAND "${CMAKE_COMMAND}" "-Dinputs=${inputs}" -P "${CMAKE_CURRENT_SOURCE_DIR}/join.cmake"
-        COMMAND rxc -i "${CMAKE_CURRENT_BINARY_DIR}" nx2b.crexx
-        COMMAND rxas nx2b.rxas
+        COMMAND "${tools}/rxc.exe" -i "${CMAKE_CURRENT_BINARY_DIR}" nx2b.crexx
+        COMMAND "${tools}/rxas.exe" nx2b.rxas
         DEPENDS curses nxnative ${inputs} join.cmake VERBATIM)
     add_custom_command(OUTPUT nxdriver.rxbin
         COMMAND "${CMAKE_COMMAND}" -E copy "${root}/xhost.rexx" nxdriver.rexx
-        COMMAND rxc nxdriver.rexx
-        COMMAND rxas nxdriver.rxas
-        DEPENDS "${root}/xhost.rexx" VERBATIM)
+        COMMAND "${tools}/rxc.exe" nxdriver.rexx
+        COMMAND "${tools}/rxas.exe" nxdriver.rxas
+        DEPENDS "${root}/xhost.rexx" ${macro_modules} VERBATIM)
     add_custom_target(bytecode ALL DEPENDS nx2b.rxbin nxdriver.rxbin)
 endif()
 
@@ -84,3 +94,6 @@ add_executable(nx2-smoke smoke.c)
 target_include_directories(nx2-smoke PRIVATE "${term}")
 enable_testing()
 add_test(NAME edit-save-quit COMMAND nx2-smoke)
+if(NOT CMAKE_CROSSCOMPILING)
+    set_tests_properties(edit-save-quit PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${tools}")
+endif()

@@ -560,7 +560,10 @@ The Windows x64 console port uses the WinCon backend in crxcurses' PDCursesMod.
 Both plugins link to one `nx2pdc.dll` so they share the screen and input queue.
 Use a 64-bit MinGW-w64 compiler, CMake and Ninja. Put the matching Windows
 cREXX `bin` on PATH. It must include rxvme, rxc, rxas, rxvm, rxfs, the SAA
-DLL, library.rxbin and llcdynamic.rxbin. Use a cREXX build with generated
+DLL, library.rxbin and the Level C modules llcbrowser.rxbin, llccompiler.rxbin,
+llcdynamic.rxbin and llctarget.rxbin. CMake caches the runtime path in
+`NX2_RXVME`. Set it to the full path of rxvme.exe when switching SDKs.
+Use a cREXX build with generated
 RXPA headers and the corresponding source checkout.
 
 From the project directory in PowerShell, adjust the two cREXX paths and run
