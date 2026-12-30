@@ -88,12 +88,14 @@ sealed partial class Editor : Window
         var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
         footer.Children.Add(mode);
         footer.Children.Add(status);
-        foreach (FrameworkElement child in new FrameworkElement[] { menuRow, bar, text, command, footer })
+        foreach (FrameworkElement child in new FrameworkElement[] { menuRow, bar, text, command, footer, pfline })
         {
             Grid.SetRow(child, grid.RowDefinitions.Count);
             grid.RowDefinitions.Add(new RowDefinition { Height = child == text ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
             grid.Children.Add(child);
         }
+        Grid.SetRow(preview, Grid.GetRow(text));
+        grid.Children.Add(preview);
         Content = grid;
         UpdateTitle();
         lastText = Plain();
@@ -105,6 +107,7 @@ sealed partial class Editor : Window
             if (closing) return;
             string value = Plain();
             if (value == lastText) return;
+            if (value != filterSource) ClearFilter();
             lastText = value;
             dirty = true;
             UpdateTitle();
@@ -122,6 +125,29 @@ sealed partial class Editor : Window
                 else col++;
             }
             status.Text = $"Line {line}    Column {col}";
+        };
+        preview.PreviewKeyDown += (_, args) =>
+        {
+            if (visibility != "HEX" || busy) return;
+            var control = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control);
+            if ((control & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0)
+            {
+                if (args.Key == VirtualKey.Z || args.Key == VirtualKey.Y)
+                {
+                    ClearFilter();
+                    if (args.Key == VirtualKey.Z) text.TextDocument.Undo();
+                    else text.TextDocument.Redo();
+                    args.Handled = true;
+                }
+                return;
+            }
+            int key = (int)args.Key;
+            if (key >= 96 && key <= 105) key -= 48; // Numeric keypad
+            if (key is >= '0' and <= '9' or >= 'A' and <= 'F')
+            {
+                args.Handled = true;
+                OverwriteHex(key);
+            }
         };
         command.KeyDown += async (_, args) =>
         {
@@ -189,15 +215,34 @@ sealed partial class Editor : Window
         return true;
     }
 
-    async Task Execute(string request)
+    async Task Execute(string request, bool remember = true)
     {
         request = request.Trim();
         if (request.Length == 0) return;
-        history.Add(request);
-        index = history.Count;
+        var tokens = request.Split(' ', 2);
+        var op = tokens[0].ToLowerInvariant();
+        if (remember && op != "retrieve")
+        {
+            history.Add(request);
+            index = history.Count;
+        }
         command.Text = "";
         text.Focus(FocusState.Programmatic);
-        var tokens = request.Split(' ', 2);
+        if (op == "splitj" || ((op.StartsWith("ts", StringComparison.Ordinal) || op.StartsWith("tf", StringComparison.Ordinal))
+            && op[2..].All(char.IsAsciiDigit)))
+        {
+            EditParagraph(request);
+            return;
+        }
+        if (op is "retrieve" or "keys" or "key" or "pfline")
+        {
+            await KeyCommand(op, tokens.Length == 2 ? tokens[1].Trim() : "");
+            return;
+        }
+        if (tokens[0].ToLowerInvariant() is "hex" or "all" or "x" or "exclude" or "show" or "reset" or "f" or "find" or "del" or "delete" or "mark" or "c" or "change")
+        {
+            if (FilterLines(request)) return;
+        }
         if (linked.ContainsKey(tokens[0])) { await Macro("linked", request); return; }
         if (tokens[0].Equals("menu", StringComparison.OrdinalIgnoreCase))
         {
@@ -229,6 +274,7 @@ sealed partial class Editor : Window
     async Task Dispatch(string reply)
     {
         var parts = reply.Split(' ', 2);
+        if (parts[0] != "macro" || reply == "macro upper") ClearFilter();
         string arg = parts.Length == 2 ? parts[1] : "";
         string source = Plain();
         var selection = text.TextDocument.Selection;
@@ -268,10 +314,7 @@ sealed partial class Editor : Window
                 windows[(windows.IndexOf(this) + windows.Count + step) % windows.Count].Activate();
                 break;
             case "find" when arg.Length > 0:
-                int hit = source.IndexOf(arg, pos + length, StringComparison.OrdinalIgnoreCase);
-                if (hit < 0) hit = source.IndexOf(arg, StringComparison.OrdinalIgnoreCase);
-                if (hit < 0) throw new ArgumentException("Text not found");
-                Select(hit, arg.Length);
+                FindLiteral(source, arg, pos + length);
                 break;
             case "line":
                 if (!int.TryParse(arg, out int line) || line < 1) throw new ArgumentException("Enter a line number");

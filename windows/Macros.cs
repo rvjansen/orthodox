@@ -79,7 +79,7 @@ sealed partial class Editor
         var doc = text.TextDocument;
         string original = Plain();
         int offset = doc.Selection.StartPosition, length = doc.Selection.EndPosition - offset;
-        var request = new { kind, spec, text = original, filename = path ?? "", offset, length, menus, module };
+        var request = new { kind, spec, visibility, text = original, filename = path ?? "", offset, length, menus, module };
         var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "nepm-helper.exe"))
         {
             UseShellExecute = false, CreateNoWindow = true,
@@ -121,8 +121,10 @@ sealed partial class Editor
                 if (value != original)
                     doc.GetRange(0, original.Length).SetText(TextSetOptions.None, value);
                 if (value != original || reply["menus"] == null) Select(caret, 0);
+                ShowFilter(reply["visibility"]?.GetValue<string>() ?? "");
             }
-            status.Text = reply["message"]!.GetValue<string>();
+            string message = reply["message"]!.GetValue<string>();
+            if (message.Length != 0 || visibility.Length == 0) status.Text = message;
         }
         finally
         {

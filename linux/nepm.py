@@ -7,7 +7,7 @@ import sys
 import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gio, GLib, Gtk, Gdk, Pango
-from syntax import ROOT, PALETTES, Scanner
+from syntax import ROOT, PALETTES, Scanner, library, paragraph_edit
 import macros
 
 PROGRAM = ROOT / "build/nepm.rxbin"
@@ -32,6 +32,8 @@ class Editor(Gtk.ApplicationWindow):
         self.path = path
         self.view = Gtk.TextView(monospace=True, left_margin=10, top_margin=8)
         self.buffer = self.view.get_buffer()
+        self.visibility = b""
+        self.buffer.connect("changed", self.clear_filter)
         self.status = Gtk.Label(xalign=0, ellipsize=3)
         self.command = Gtk.Entry(placeholder_text="Command   ·   f text   ·   g line   ·   upper")
         self.command.connect("activate", self.execute)
@@ -70,6 +72,10 @@ class Editor(Gtk.ApplicationWindow):
         footer.append(self.status)
         footer.append(self.mode)
         layout.append(footer)
+        self.bindings = {f"F{i}": "" for i in range(1, 25)}
+        self.shift_legend = False
+        self.pfline = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, visible=False)
+        layout.append(self.pfline)
         self.set_child(layout)
         if path:
             self.buffer.set_text(content)
@@ -139,7 +145,56 @@ class Editor(Gtk.ApplicationWindow):
             button.connect("clicked", clicked)
             box.append(button)
 
+    def recall(self, step):
+        self.index = min(len(self.history), max(0, self.index + step))
+        self.command.grab_focus()
+        self.command.set_text("" if self.index == len(self.history) else self.history[self.index])
+        self.command.set_position(-1)
+
+    def key_command(self, name, arg):
+        if name == "keys":
+            body = "\n".join(f"{key}{f' (Shift-F{i-12})' if i > 12 else ''}    {action or 'Unassigned'}"
+                             for i, (key, action) in enumerate(self.bindings.items(), 1))
+            popup = Gtk.Window(title="Function keys", transient_for=self, modal=True,
+                               default_width=460, default_height=320)
+            label = Gtk.Label(label=body, selectable=True, xalign=0, yalign=0, margin_start=12, margin_top=12)
+            popup.set_child(Gtk.ScrolledWindow(child=label))
+            popup.present()
+            return
+        if name == "key":
+            key, eq, action = arg.partition("=")
+            key, action = key.strip().upper(), action.strip()
+            if key.startswith(("SHIFT-", "S-")):
+                base = key.split("-", 1)[1]
+                if base not in (f"F{i}" for i in range(1, 13)):
+                    raise ValueError("Use Shift-F1 through Shift-F12")
+                key = f"F{int(base[1:])+12}"
+            if key not in self.bindings or (eq and not action):
+                raise ValueError("Use KEY F1 through KEY F24, optionally followed by = command")
+            if eq:
+                self.bindings[key] = "" if action.lower() == "nop" else action
+            self.status.set_text(key + "    " + (self.bindings[key] or "Unassigned"))
+        elif arg.lower() in ("", "normal", "auto", "shift"):
+            self.shift_legend = arg.lower() == "shift"
+        else:
+            raise ValueError("Use PFLINE AUTO or PFLINE SHIFT")
+        legend = "    ".join(f"{k} {v}" for k, v in self.bindings.items()
+                             if v and (not self.shift_legend or int(k[1:]) > 12))
+        if self.shift_legend and not legend:
+            legend = "Shift-F1 through Shift-F12 unassigned"
+        self.pfline.set_text(legend)
+        self.pfline.set_visible(bool(legend))
+
     def key(self, controller, key, code, modifiers):
+        if Gdk.KEY_F1 <= key <= Gdk.KEY_F24 and not self.busy and not modifiers & (
+                Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+            number = key-Gdk.KEY_F1+1
+            if number <= 12 and modifiers & Gdk.ModifierType.SHIFT_MASK:
+                number += 12
+            action = self.bindings[f"F{number}"]
+            if action and (not self.command.get_focus_child() or action.split()[0].lower() == "retrieve"):
+                self.execute(self.command, action)
+                return True
         if key == Gdk.KEY_Escape:
             if self.command.get_focus_child() or self.command.has_focus():
                 self.view.grab_focus()
@@ -148,10 +203,17 @@ class Editor(Gtk.ApplicationWindow):
                 self.command.select_region(0, -1)
             return True
         if key in (Gdk.KEY_Up, Gdk.KEY_Down) and self.command.get_focus_child():
-            self.index = min(len(self.history), max(0, self.index + (1 if key == Gdk.KEY_Down else -1)))
-            self.command.set_text((self.history + [""])[self.index])
-            self.command.set_position(-1)
+            self.recall(1 if key == Gdk.KEY_Down else -1)
             return True
+        if self.visibility == b"HEX" and self.view.has_focus() and not self.busy:
+            if modifiers & Gdk.ModifierType.CONTROL_MASK and key in (Gdk.KEY_z, Gdk.KEY_y):
+                self.clear_filter()
+                (self.buffer.undo if key == Gdk.KEY_z else self.buffer.redo)()
+                return True
+            digit = Gdk.keyval_to_unicode(key)
+            if 32 <= digit < 127 and not modifiers & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+                self.overwrite_hex(digit)
+                return True
         if modifiers & Gdk.ModifierType.CONTROL_MASK:
             action = {Gdk.KEY_s: self.save, Gdk.KEY_o: self.choose, Gdk.KEY_n: self.new,
                       Gdk.KEY_w: self.close, Gdk.KEY_f: self.find,
@@ -337,17 +399,122 @@ class Editor(Gtk.ApplicationWindow):
         elif choice == 2:
             self.save(self.destroy)
 
-    def execute(self, entry):
-        request = entry.get_text().strip()
+    def clear_filter(self, *_):
+        if self.visibility:
+            self.visibility = b""
+            self.view.set_buffer(self.buffer)
+            self.view.set_editable(not self.busy)
+
+    def overwrite_hex(self, digit):
+        preview = self.view.get_buffer()
+        caret = preview.get_iter_at_mark(preview.get_insert())
+        row, col = caret.get_line(), caret.get_line_offset()
+        original = self.buffer.get_text(*self.buffer.get_bounds(), True).encode()
+        reply = library.hex_edit(original, row+1, col+1, digit)
+        if reply[:1] == b"E":
+            self.status.set_text(reply[1:].decode())
+            return
+        if reply[1:] != original:
+            self.clear_filter()
+            self.replace_document(reply[1:].decode())
+        self.show_filter(b"HEX", (row, col+1))
+
+    def replace_document(self, value):
+        self.buffer.begin_user_action()
+        try:
+            self.buffer.delete(*self.buffer.get_bounds())
+            self.buffer.insert(self.buffer.get_start_iter(), value)
+        finally:
+            self.buffer.end_user_action()
+
+    def show_filter(self, value, digit_position=None):
+        if not value:
+            self.clear_filter()
+            return
+        original = self.buffer.get_text(*self.buffer.get_bounds(), True).encode()
+        preview = Gtk.TextBuffer()
+        preview.set_text(library.line_preview(original, value).decode())
+        if value == b"HEX":
+            current = self.buffer.get_iter_at_mark(self.buffer.get_insert()).get_line()
+            row, col = digit_position or (current*3+1, 0)
+            it = preview.get_iter_at_line(min(row, preview.get_line_count()-1))[1]
+            if not it.ends_line():
+                it.forward_to_line_end()
+                it.set_line_offset(min(col, max(0, it.get_line_offset()-1)))
+            preview.place_cursor(it)
+        else:
+            preview.place_cursor(preview.get_start_iter())
+        self.visibility = value
+        self.view.set_buffer(preview)
+        self.view.set_editable(False)
+        self.view.scroll_mark_onscreen(preview.get_insert())
+        self.status.set_text("HEX    Overtype a digit    HEX OFF to exit" if value == b"HEX" else "Filtered    RESET to edit")
+
+    def filter_lines(self, request):
+        buf = self.view.get_buffer()
+        caret = buf.get_iter_at_mark(buf.get_insert())
+        if self.visibility and request.lower().startswith("mark ") and not buf.get_has_selection():
+            raise ValueError("Select lines first")
+        start, end = buf.get_selection_bounds() or (caret, caret)
+        first = start.get_line()+1
+        last = max(first, end.get_line()+int(not end.starts_line()))
+        original = self.buffer.get_text(*self.buffer.get_bounds(), True).encode()
+        reply = library.line_filter(request.encode(), original, self.visibility, first, last)
+        code, value = reply[:1], reply[1:]
+        if code == b"E":
+            raise ValueError(value.decode())
+        if code == b"V":
+            self.show_filter(value)
+        elif code == b"L":
+            self.dispatch("find", value.decode())
+        elif code == b"C":
+            self.view.get_clipboard().set(value.decode())
+        elif code in (b"R", b"D", b"T"):
+            retained = self.visibility if code == b"T" else b""
+            self.clear_filter()
+            if code != b"R":
+                self.replace_document(value.decode())
+            self.status.set_text("")
+            self.show_filter(retained)
+        else:
+            return False
+        return True
+
+    def execute(self, entry, binding=None):
+        request = binding or entry.get_text().strip()
         if self.busy or not request:
             return
-        self.history.append(request)
-        self.index = len(self.history)
         name, _, arg = request.partition(" ")
-        name = name.lower()
+        name, arg = name.lower(), arg.strip()
+        if name == "retrieve":
+            if arg not in ("", "-", "+"):
+                self.status.set_text("Use RETRIEVE or RETRIEVE +")
+            else:
+                self.recall(1 if arg == "+" else -1)
+            return
+        if binding is None:
+            self.history.append(request)
+            self.index = len(self.history)
         entry.set_text("")
         self.view.grab_focus()
         try:
+            if name == "splitj" or (name[:2] in ("ts", "tf") and (len(name) == 2 or name[2:].isdigit())):
+                if self.visibility:
+                    raise ValueError("Leave the preview before editing lines")
+                buf = self.buffer
+                original = buf.get_text(*buf.get_bounds(), True)
+                caret = buf.get_iter_at_mark(buf.get_insert())
+                value, point = paragraph_edit(request, original, caret.get_offset())
+                if value != original:
+                    self.replace_document(value)
+                buf.place_cursor(buf.get_iter_at_offset(point))
+                self.view.scroll_mark_onscreen(buf.get_insert())
+                return
+            if name in ("keys", "key", "pfline"):
+                return self.key_command(name, arg)
+            if library and name in ("hex", "all", "x", "exclude", "show", "reset", "f", "find", "del", "delete", "mark", "c", "change"):
+                if self.filter_lines(request):
+                    return
             if name in macros.linked:
                 return macros.run(self, "linked", request)
             if name == "menu":
@@ -365,6 +532,8 @@ class Editor(Gtk.ApplicationWindow):
             self.status.set_text(str(error))
 
     def dispatch(self, op, arg=""):
+        if op != "macro" or arg == "upper":
+            self.clear_filter()
         buf = self.buffer
         caret = buf.get_iter_at_mark(buf.get_insert())
         selection = buf.get_selection_bounds()
@@ -410,7 +579,7 @@ class Editor(Gtk.ApplicationWindow):
             macros.run(self, op, arg)
         else:
             raise ValueError(arg if op == "error" else "Unsupported or incomplete command")
-        if op in ("line", "find", "macro"):
+        if not self.visibility and op in ("line", "find", "macro"):
             self.view.scroll_mark_onscreen(buf.get_insert())
 
 

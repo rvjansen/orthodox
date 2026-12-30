@@ -595,3 +595,5 @@ const ColourSpan *keywords_scan(KeywordSet *set,const char *text,size_t bytes,in
     *count=set->spans.size();
     return set->spans.data();
 }
+
+#include "line_filter.inc"

@@ -15,7 +15,7 @@ if [ "${1:-}" != native ]; then
     for tool in rxc rxas rxvm; do
         command -v "$tool" >/dev/null || { echo "Missing $tool on PATH" >&2; exit 1; }
     done
-    checkout=${DSLSH-"$HOME/apps/DSL-Syntax-Highlighter"}
+    checkout=${DSLSH-$(sh tools/dslsh-config.sh checkout)}
     source=
     if [ -n "$checkout" ]; then
         case "$checkout" in '~/'*) checkout="$HOME/${checkout#??}" ;; esac
@@ -26,7 +26,8 @@ if [ "${1:-}" != native ]; then
             exit 1
         fi
     fi
-    write_setting "$out/config" "$(command -v rxc)
+    parser=$(sh tools/dslsh-config.sh parser)
+    write_setting "$out/config" "$parser
 $source"
     write_setting build/toolpath "$(cd "$(dirname "$(command -v rxvm)")" && pwd)/"
     write_setting build/projectpath "$PWD"

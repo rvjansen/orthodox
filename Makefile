@@ -12,12 +12,16 @@ res = $(app)/Resources
 bin = $(dir $(shell command -v rxvm))
 
 # Optional sibling checkout. A build without it retains EPM table support.
-DSLSH ?= $(HOME)/apps/DSL-Syntax-Highlighter
+ifeq ($(origin DSLSH),undefined)
+DSLSH := $(shell sh tools/dslsh-config.sh checkout)
+endif
+syntax_parser := $(shell sh tools/dslsh-config.sh parser)
 syntax_objects = build/keywords.o
 ifneq ($(wildcard $(DSLSH)/codebuffer/dslsyntax_editor.h),)
-syntax_objects += build/dsl.o build/dslsh/libdslsyntax_editor.a
-syntax_flags = -DHAVE_DSLSH -DNEPM_RXC='"$(shell command -v rxc)"'
-dsl_source = $(DSLSH)/codebuffer
+dsl_source := $(abspath $(DSLSH)/codebuffer)
+dsl_build := build/dslsh-$(shell printf '%s' "$(dsl_source)" | cksum | cut -d' ' -f1)
+syntax_objects += build/dsl.o $(dsl_build)/libdslsyntax_editor.a
+syntax_flags = -DHAVE_DSLSH -DNEPM_RXC='"$(syntax_parser)"'
 endif
 
 all: $(app)/MacOS/nxhost $(app)/MacOS/nepm $(res)/nepm.rxbin $(res)/upper.rxbin $(res)/xhost.rxbin
@@ -72,11 +76,11 @@ test-nx2: nx2
 .PHONY: check-config
 build/syntax-config: check-config
 	mkdir -p build
-	printf '%s\n' '$(dsl_source)' "$(shell command -v rxc)" > $@.tmp
+	printf '%s\n' '$(dsl_source)' "$(syntax_parser)" > $@.tmp
 	cmp -s $@.tmp $@ || mv $@.tmp $@
 	rm -f $@.tmp
 
-build/keywords.o: keywords.cpp keywords.h dsl.h Makefile build/syntax-config
+build/keywords.o: keywords.cpp line_filter.inc keywords.h dsl.h Makefile build/syntax-config
 	mkdir -p build
 	$(CXX) -fPIC -std=c++17 $(syntax_flags) -Wall -O2 -c keywords.cpp -o $@
 
@@ -84,30 +88,35 @@ build/dsl.o: dsl.c dsl.h Makefile build/syntax-config $(wildcard $(DSLSH)/codebu
 	mkdir -p build
 	$(CC) -fPIC -O2 -Wall -isystem "$(DSLSH)/codebuffer" -c dsl.c -o $@
 
-build/dslsh/libdslsyntax_editor.a: $(wildcard $(DSLSH)/codebuffer/*.[ch])
-	cmake -S "$(DSLSH)/codebuffer" -B build/dslsh -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDSLSH_BUILD_TESTS=OFF -DDSLSH_INSTALL=OFF -DCMAKE_BUILD_TYPE=Release
-	cmake --build build/dslsh --target dslsyntax_editor --parallel 4
+ifdef dsl_build
+$(dsl_build)/libdslsyntax_editor.a: $(dsl_source)/CMakeLists.txt $(wildcard $(dsl_source)/*.[ch])
+	cmake -S "$(DSLSH)/codebuffer" -B $(dsl_build) -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDSLSH_BUILD_TESTS=OFF -DDSLSH_INSTALL=OFF -DCMAKE_BUILD_TYPE=Release
+	cmake --build $(dsl_build) --target dslsyntax_editor --parallel 4
+endif
 
 # Parallel Level B editor, with a shared native highlighter.
 .PHONY: nx2b nx2b-console test-nx2b
 nx2b: build/nx2b
 nx2b-console: build/nx2b-console
 
-build/curses-build/rxcurses.rxplugin: tools/build-crxcurses.sh
+build/curses-build/rxcurses.rxplugin: tools/build-crxcurses.sh tools/crexx-paths.sh
 	sh $<
 
-build/rxnxnative.rxplugin: src/terminal/nxnative.c src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh keywords.h $(syntax_objects)
+build/rxnxnative.rxplugin: src/terminal/nxnative.c src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh keywords.h $(syntax_objects)
 	sh tools/build-nxnative.sh
 	$(CXX) $(plugin_flags) build/nxnative.o $(syntax_objects) $(curses_lib) -o $@
 
+# rxas can leave identical bytecode older than a rebuilt plugin.
 build/nx2b.rxbin: src/terminal/curses.crexx src/terminal/files.crexx src/terminal/commands.crexx src/terminal/profile.crexx src/terminal/ring.crexx src/terminal/marks.crexx src/terminal/help.crexx src/terminal/xcommands.crexx src/terminal/nx2b.crexx build/curses-build/rxcurses.rxplugin build/rxnxnative.rxplugin
 	cat $(filter %.crexx,$^) > build/nx2b.crexx
 	cd build && rxc -i "$$PWD/curses-build;$$PWD" nx2b.crexx && rxas nx2b.rxas
+	test -s $@ && touch -c $@
 
 build/nx2b_console.rxbin: src/terminal/console.crexx src/terminal/files.crexx src/terminal/console-main.crexx
 	mkdir -p build
 	cat $^ > build/nx2b_console.crexx
 	cd build && rxc nx2b_console.crexx && rxas nx2b_console.rxas
+	test -s $@ && touch -c $@
 
 build/nx2 build/nx2b: src/terminal/nx2b.sh build/nx2b.rxbin build/nxdriver.rxbin build/nxhost
 	install -m 755 $< $@
@@ -124,7 +133,7 @@ build/nxdriver.rxbin: xhost.rexx
 	cp $< build/nxdriver.rexx
 	cd build && rxc nxdriver.rexx && rxas nxdriver.rxas
 
-build/nxhost: src/terminal/nxhost.c src/terminal/nxwire.h tools/build-nxnative.sh
+build/nxhost: src/terminal/nxhost.c src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh
 	sh tools/build-nxnative.sh host
 
 $(app)/MacOS/nxhost: build/nxhost
@@ -133,6 +142,14 @@ $(app)/MacOS/nxhost: build/nxhost
 
 .PHONY: nepm-helper
 nepm-helper: build/nepm-helper build/nxhost build/xhost.rxbin build/nepm.rxbin
-build/nepm-helper: gui/main.swift XHost.swift EPM.swift
+build/helper-keywords.o: keywords.cpp line_filter.inc keywords.h
 	mkdir -p build
-	swiftc -DNEPM_HELPER gui/main.swift XHost.swift EPM.swift -o $@
+	$(CXX) -std=c++17 -O2 -c keywords.cpp -o $@
+
+build/nepm-helper: gui/main.swift XHost.swift EPM.swift build/helper-keywords.o Makefile
+	mkdir -p build
+	swiftc -module-cache-path build/cache -DNEPM_HELPER -import-objc-header keywords.h gui/main.swift XHost.swift EPM.swift build/helper-keywords.o $(if $(filter Linux,$(shell uname -s)),-lstdc++,-lc++) -o $@
+
+.PHONY: dslsh
+dslsh:
+	sh tools/setup-dslsh.sh

@@ -37,9 +37,10 @@ commandkey: procedure = .string expose cmd editing cp historyPos historySize his
     when key = "Escape" then editing = 0
     when key = "Enter" then do
       editing = 0
-      if strip(cmd) <> "" then do
+      if strip(cmd) <> "" & lower(word(cmd,1)) <> "retrieve" then do
         historySize = historySize+1
         history[historySize] = cmd
+        historyPos = historySize+1
       end
       return strip(cmd)
     end
@@ -75,16 +76,31 @@ binding: procedure = .string
   if left(key,4) = "Alt-" then return "mark" word(actions,n)
   return word(actions,n)
 
+flowcommand: procedure = .int
+  arg op = .string
+  if upper(op) = "SPLITJ" then return 1
+  if left(upper(op),2) <> "TF" & left(upper(op),2) <> "TS" then return 0
+  return verify(substr(op,3),"0123456789") = 0
+
 wordchar: procedure = .int
   arg ch = .string
   return pos(ch,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") > 0 & length(ch) > 0
+
+/* The original unfiltered X2 form starts at the exact cursor column.
+   Filtered and ISPF forms use the shared record-based implementation. */
+recordchange: procedure = .int
+  arg spec = .string, visibility = .string
+  if visibility <> "" then return 1
+  if left(spec,1) = "'" | left(spec,1) = '"' then return 1
+  return wordpos(upper(word(spec,max(1,words(spec)))),"ALL NX") > 0
 
 locate: procedure = .string
   arg spec = .string, change = .int, expose text = .string, expose point = .int, wrap = .int
   if length(spec) < 2 then return "Use l /text/ or c /old/new/*"
   delim = left(spec,1)
   tail = substr(spec,2)
-  stop = pos(delim,tail)
+  stop = lastpos(delim,tail)
+  if change then stop = pos(delim,tail)
   if stop = 0 then do
     if change then return "Missing replacement"
     tail = tail || delim

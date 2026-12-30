@@ -10,6 +10,56 @@ sealed partial class Editor
 {
     readonly List<string> history = new();
     int index;
+    bool shiftLegend;
+    readonly SortedDictionary<int,string> bindings = new();
+    readonly TextBlock pfline = new() { Visibility = Visibility.Collapsed, TextTrimming = TextTrimming.CharacterEllipsis };
+
+    async Task KeyCommand(string op, string arg)
+    {
+        if (op == "retrieve")
+        {
+            if (arg != "" && arg != "-" && arg != "+") throw new ArgumentException("Use RETRIEVE or RETRIEVE +");
+            index = Math.Clamp(index + (arg == "+" ? 1 : -1), 0, history.Count);
+            await Prompt(index == history.Count ? "" : history[index]);
+            return;
+        }
+        if (op == "keys")
+        {
+            var list = new TextBlock { IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap,
+                Text = string.Join("\n", Enumerable.Range(1,24).Select(n =>
+                    (n > 12 ? $"F{n} (Shift-F{n-12})" : $"F{n}") + "    " + bindings.GetValueOrDefault(n, "Unassigned"))) };
+            var dialog = new ContentDialog { XamlRoot = text.XamlRoot, Title = "Function keys",
+                Content = new ScrollViewer { Content = list, MaxHeight = 360 }, CloseButtonText = "Close" };
+            await dialog.ShowAsync();
+            return;
+        }
+        if (op == "key")
+        {
+            var fields = arg.Split('=', 2, StringSplitOptions.TrimEntries);
+            string key = fields[0].ToUpperInvariant();
+            int prefix = key.StartsWith("SHIFT-") ? 6 : key.StartsWith("S-") ? 2 : 0;
+            key = key[prefix..];
+            if (key.Length < 2 || !int.TryParse(key[1..], out int n) || n < 1 || n > (prefix == 0 ? 24 : 12) ||
+                key != $"F{n}" || fields[^1].Length == 0)
+                throw new ArgumentException("Use KEY F1 through KEY F24, optionally followed by = command");
+            if (prefix != 0) n += 12;
+            key = $"F{n}";
+            if (fields.Length == 2)
+            {
+                if (fields[1].Equals("nop", StringComparison.OrdinalIgnoreCase)) bindings.Remove(n);
+                else bindings[n] = fields[1];
+            }
+            status.Text = key + "    " + bindings.GetValueOrDefault(n, "Unassigned");
+        }
+        else if (arg.ToLowerInvariant() is "" or "normal" or "auto" or "shift")
+            shiftLegend = arg.Equals("shift", StringComparison.OrdinalIgnoreCase);
+        else throw new ArgumentException("Use PFLINE AUTO or PFLINE SHIFT");
+        pfline.Text = string.Join("    ", bindings.Where(pair => !shiftLegend || pair.Key > 12)
+            .Select(pair => $"F{pair.Key} {pair.Value}"));
+        if (shiftLegend && pfline.Text.Length == 0) pfline.Text = "Shift-F1 through Shift-F12 unassigned";
+        pfline.Visibility = pfline.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     readonly StackPanel menuRow = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
 
     Task Prompt(string prefix)
@@ -128,9 +178,22 @@ sealed partial class Editor
         Key(VirtualKey.Add, () => Zoom(1));
         Key(VirtualKey.Subtract, () => Zoom(-1));
         Key(VirtualKey.Number0, () => Zoom(0));
-        grid.PreviewKeyDown += (_, args) =>
+        grid.PreviewKeyDown += async (_, args) =>
         {
-            if (args.Key == VirtualKey.Escape)
+            int number = (int)args.Key - (int)VirtualKey.F1 + 1;
+            if (number is >= 1 and <= 12 &&
+                (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+                 & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0) number += 12;
+            if (bindings.TryGetValue(number, out var action) &&
+                (command.FocusState == FocusState.Unfocused || action.Split(' ')[0].Equals("retrieve", StringComparison.OrdinalIgnoreCase)))
+            {
+                foreach (var modifier in new[] { VirtualKey.Control, VirtualKey.Menu })
+                    if ((Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(modifier)
+                         & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0) return;
+                args.Handled = true;
+                await Run(() => Execute(action, false));
+            }
+            else if (args.Key == VirtualKey.Escape)
             {
                 args.Handled = true;
                 if (command.FocusState == FocusState.Unfocused)
