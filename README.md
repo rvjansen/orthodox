@@ -27,6 +27,8 @@ A graphical editor inspired by OS/2 EPM. The command processor lives in
 `nepm.rexx`. Swift and AppKit provide native document windows, text editing,
 undo, file panels and highlighting. Each command runs in a fresh cREXX VM.
 
+![nepm on macOS editing its own nepm.rexx command processor with EPM syntax colours](docs/screenshots/nepm-macos.png)
+
 ## Build
 
 For the terminal editor, see [Linux](#building-nx2-on-linux) or
@@ -116,6 +118,8 @@ the macro and applies changes only after success. Linked commands and
 macro menus last for the current editor session.
 
 ### Linux graphical editor
+
+![GTK4 nepm on Ubuntu showing the longest.x macro in Solarized Dark with a search for best_line in the command field](docs/screenshots/nepm-gtk.png)
 
 Use GTK 4.10 or later, PyGObject, Swift 6 and the cREXX source and build
 trees described in [Building nx2 on Linux](#building-nx2-on-linux).
@@ -394,6 +398,8 @@ The new **Tools** menu offers **Insert ISO Date** and **Longest Line**.
 **Macro → Hide Tools** restores the default set. If you use **Link E Commands…**
 instead, enter `toolsmenu` to install it after linking.
 
+![nepm on macOS showing tools.e and the Tools menu it added between Window and Help](docs/screenshots/nepm-tools.png)
+
 ```rexx
 defc mymenu
    buildsubmenu 'mine', 10, 'Tools', '', 0, 0
@@ -532,7 +538,7 @@ bytecode files with the matching Windows cREXX tools.
 
 ## nx2 — full-screen terminal editor
 
-The [archived X2 manual](https://web.archive.org/web/20080210142603/http://www.tangbu.com/x2doc.htm)
+The [X2 manual](http://www.tangbu.com/#/docs)
 is the historical reference for compatibility work. The keys and commands
 below describe the current nx2 implementation.
 
