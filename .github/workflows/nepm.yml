@@ -1,0 +1,42 @@
+name: Native nepm hosts
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  gtk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y python3-gi gir1.2-gtk-4.0 xvfb xauth
+      - run: cmake -S gui -B build/syntax -DCMAKE_INSTALL_PREFIX="$PWD/build"
+      - run: cmake --build build/syntax --target install
+      - run: python3 linux/test_syntax.py
+      - run: make build/nepm-helper
+      - run: xvfb-run -a /usr/bin/python3 linux/smoke.py
+  winui:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      # WinUI's PRI tasks come from the Visual Studio installation.
+      - uses: microsoft/setup-msbuild@v2
+        with:
+          vs-version: '[17.0,18.0)'
+          msbuild-architecture: x64
+      - name: Show selected build tools
+        run: |
+          dotnet --version
+          msbuild -version
+      - run: cmake -S gui -B build/syntax -A x64 "-DCMAKE_INSTALL_PREFIX=$PWD/build"
+      - run: cmake --build build/syntax --config Release --target install
+      - name: Restore and build WinUI editor
+        run: msbuild windows/Nepm.csproj -restore -m -p:Configuration=Release -p:Platform=x64
+      - name: Run WinUI editor smoke test
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem windows/bin -Recurse -Filter Nepm.exe | Select-Object -First 1
+          $process = Start-Process $exe.FullName -ArgumentList "--smoke" -Wait -PassThru
+          exit $process.ExitCode

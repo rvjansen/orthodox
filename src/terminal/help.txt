@@ -16,14 +16,14 @@ Type directly in the text area.
 Press Esc for the command line.
 Enter runs the command.
 Up and Down recall past commands.
-  key F6 = macro xupper
+  key F12 = retrieve
 Try these commands
   e notes.txt     Open a file
   /hello          Find text
   42              Go to line 42
   s               Save
   q               Close
-  profile reload
+  TS split text    TF72 reflow
 Cursor movement
 Left / Right    One character
 Up / Down       One line
@@ -35,7 +35,7 @@ Insert          Insert / overwrite
 Backspace       Delete to the left
 Delete          Delete at cursor
 
-F2 at end of line joins the next.
+SPLITJ toggles a break in place.
 
 Function keys
 F1     Help
@@ -49,7 +49,7 @@ F9     Undo
 F10    Redo
 F11    Previous file
 F12    Next file
-key F4 shows the current binding.
+KEYS lists current bindings.
 File commands
 e path       Open or create a file
 new          Start an empty buffer
@@ -106,15 +106,15 @@ Locate and change
 /text        Find, ignoring case
 l /text/e    Match exact case
 l /text/s    Match a whole word
-Ctrl-F       Repeat last find
+F or Ctrl-F  Repeat last find
 
 c /old/new/     Replace once
-c /old/new/*    Replace to EOF
+c /old/new/*    Visible matches only
 
-Search from the cursor. Use top
-before a whole-file change.
-bottom goes to the last line.
-
+X ALL then F 'text' ALL
+DEL ALL X / NX  Delete hidden / shown
+RESET           Clear filter
+HEX [ON/OFF]    Edit byte digits
 cREXX filters
 Use upper to capitalise the current
 line or marked text.

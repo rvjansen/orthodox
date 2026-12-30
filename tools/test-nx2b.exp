@@ -55,12 +55,183 @@ proc finish {} {
     if {[lrange [wait] 2 end] ne {0 0}} {error "Editor failed"}
 }
 if {$curses} {
+    putfile "one hit\ntwo hit\nO'Brien\nwarn\n"
+    spawn build/$editor $path
+    see $ready
+    command "/hit/"
+    see "Found"
+    command "F"
+    see "Found"
+    send -- "!\023"
+    see "Saved"
+    verify "one hit\ntwo hit!\nO'Brien\nwarn\n"
+    command "X ALL"
+    see "lines excluded"
+    command "F 'O'Brien' ALL"
+    see "O'Brien"
+    command {F "warn" ALL}
+    see "warn"
+    command "DEL ALL X"
+    command "FILE"
+    finish
+    verify "O'Brien\nwarn\n"
+    file delete $path
+    putfile "skip\nO'Brien\nwarn\n"
+    spawn build/$editor $path
+    see $ready
+    command "xkeep missing"
+    see "Document unchanged"
+    command "xkeep O'Brien"
+    command "save"
+    see "Saved"
+    verify "O'Brien\n"
+    command "undo"
+    command "file"
+    finish
+    verify "skip\nO'Brien\nwarn\n"
+    file delete $path
+    putfile "keep old old\nskip old\nkeep OLD"
+    set script "$dir/visible.x"
+    set f [open $script w]
+    puts $f {address X
+        'x all'
+        'f "keep" all'
+        if rc = 0 then 'change /old/new/*'
+        exit rc}
+    close $f
+    spawn build/$editor $path
+    see $ready
+    command "macro $script"
+    see "keep new new"
+    command "save"
+    see "Saved"
+    verify "keep new new\nskip old\nkeep new"
+    command "change 'new' 'done' all nx"
+    see "done"
+    command "undo"
+    command "all /keep/"
+    command "c /new/old/*"
+    command "file"
+    finish
+    verify "keep old old\nskip old\nkeep old"
+    file delete $path $script
+    putfile "ABC\r\nxyz\r\n"
+    spawn build/$editor $path
+    see $ready
+    set script "$dir/hexview.x"
+    set f [open $script w]
+    puts $f {address X
+        'hex on'
+        exit rc}
+    close $f
+    command "macro $script"
+    see "444"
+    see "123"
+    send -- "6"
+    see "aBC"
+    send -- "\023"
+    see "Saved"
+    verify "aBC\r\nxyz\r\n"
+    command "undo"
+    command "hex"
+    see "444"
+    send -- "\033OB2"
+    after 100
+    command "hex off"
+    command "file"
+    finish
+    verify "BBC\r\nxyz\r\n"
+    file delete $path $script
+    putfile ""
+    spawn build/$editor $path
+    see $ready
+    see "F5 Name"
+    command "key f12 = retrieve"
+    command "key f11 = retrieve +"
+    command "keys"
+    see "Key assignments"
+    send -- "\033\[6~"
+    see "retrieve"
+    send -- "q"
+    see $ready
+    command "keyin abc"
+    command "keyin def"
+    send -- "\033\[24~"
+    see "keyin def"
+    send -- "\033\[24~"
+    see "abc"
+    send -- "\033\[23~"
+    see "def"
+    send -- "\r"
+    command "file"
+    finish
+    verify "abcdefdef"
+    set stty_init "rows 12 columns 150"
+    spawn build/$editor $path
+    see "F12 Next"
+    command "key f12 = retrieve"
+    see "retrieve"
+    command "retrieve"
+    see "key f12 = retrieve"
+    send -- "\033"
+    after 100
+    send -- "\021"
+    finish
+    set stty_init "rows 10 columns 65"
+    file delete $path
+    putfile ""
+    set pf "$dir/shift.pro"
+    set f [open $pf w]
+    for {set n 1} {$n <= 12} {incr n} {
+        set key [lindex [list SHIFT-F$n S-F$n F[expr {$n+12}]] [expr {$n%3}]]
+        puts $f "KEY $key = keyin [format %c [expr {64+$n}]]"
+    }
+    close $f
+    spawn build/$editor --profile $pf $path
+    see $ready
+    command "key f13"
+    see "keyin A"
+    command "pfline shift"
+    see "F14 keyin B"
+    foreach code {1;2P 1;2Q 1;2R 1;2S 15;2~ 17;2~ 18;2~ 19;2~ 20;2~ 21;2~ 23;2~ 24;2~} {
+        send -- "\033\[$code"
+    }
+    command "file"
+    finish
+    verify "ABCDEFGHIJKL"
+    file delete $path $pf
+    putfile "one two\r\nthree four\r\n\r\nleave  alone"
+    spawn build/$editor $path
+    see $ready
+    command "/one/"
+    see "Found"
+    command "key F2 = splitj"
+    send -- "\033OQ\023"
+    see "Saved"
+    verify "one\r\n two\r\nthree four\r\n\r\nleave  alone"
+    send -- "\033OQ\023"
+    see "Saved"
+    verify "one two\r\nthree four\r\n\r\nleave  alone"
+    command "TS"
+    send -- "new\023"
+    see "Saved"
+    verify "one\r\nnew\r\ntwo\r\nthree four\r\n\r\nleave  alone"
+    command "top"
+    command "tf 12"
+    command "save"
+    see "Saved"
+    verify "one new two\r\nthree four\r\n\r\nleave  alone"
+    command "undo"
+    command "file"
+    finish
+    verify "one\r\nnew\r\ntwo\r\nthree four\r\n\r\nleave  alone"
+    file delete $path
     set originalPath $path
     foreach ext {sim SIMULA} {
         set path "$dir/example.$ext"
         putfile "BeGiN\n  INTEGER n;\nEND;"
         spawn build/$editor $path
-        see "\033\[91m\033\[48;5;18mBeGiN"
+        see "\033\[38;5;210m\033\[48;5;18mBeGiN"
         see $ready
         command "syntax off"
         see "Syntax colours off"

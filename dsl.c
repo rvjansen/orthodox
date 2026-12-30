@@ -11,7 +11,10 @@ struct Parser { HANDLE process, input, output; };
 Parser *parser_open(const char *compiler) {
     char path[4096];
     const char *tools=getenv("NX2_TOOLS");
-    if (!tools || snprintf(path,sizeof path,"%s/%s",tools,compiler)>=sizeof path) return NULL;
+    int n = tools && *tools && !strpbrk(compiler,"/\\")
+        ? snprintf(path,sizeof path,"%s/%s",tools,compiler)
+        : snprintf(path,sizeof path,"%s",compiler);
+    if (n<0 || (size_t)n>=sizeof path) return NULL;
     char *args[]={path,"--syntaxhighlight",NULL};
     Parser *p=calloc(1,sizeof *p);
     if (!p) return NULL;

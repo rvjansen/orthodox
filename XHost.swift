@@ -1,8 +1,11 @@
 import Foundation
+#if !NEPM_HELPER
 import Darwin
+#endif
 
-func xMacro(_ spec: String, text: String, range: NSRange, filename: String) throws -> XEdit {
+func xMacro(_ spec: String, text: String, range: NSRange, filename: String, visibility: String = "") throws -> XEdit {
     let doc = try XDocument(text,range,filename)
+    doc.filter.mask = visibility
     try doc.run(spec)
     return doc.edit
 }
@@ -28,6 +31,7 @@ private struct Window {
 private final class XDocument {
     let eol: String, filename: String
     var lines: [String]
+    var filter = MacroFilter()
     var trailing = false
     var y = 0, x = 0
     var mark: (Int,Int,Int?,Int?)?
@@ -64,7 +68,7 @@ private final class XDocument {
         let prefix = lines.prefix(y).reduce(0) { $0 + $1.utf16.count + eol.utf16.count }
         let offset = prefix + String(lines[y].unicodeScalars.prefix(x)).utf16.count
         return XEdit(text:lines.joined(separator:eol)+(trailing ? eol : ""),
-                     offset:offset,message:message,menuOperations:menus)
+                     offset:offset,message:message,menuOperations:menus,visibility:filter.mask)
     }
 
     func extract(_ name: String, row: Int) throws -> [String] {
@@ -100,6 +104,30 @@ private final class XDocument {
         let op = words.prefix(while: { $0 != " " }).uppercased()
         let arg = String(words.dropFirst(op.count+1))
         let value = arg.trimmingCharacters(in:.whitespaces)
+        if Paragraph.handles(op) {
+            let original = edit
+            let (result,point) = try Paragraph.apply(String(words),original.text,original.offset,filter.mask)
+            (lines,trailing) = MacroFilter.split(result,separator:eol)
+            let prefix = (result as NSString).substring(to:point).components(separatedBy:eol)
+            y = min(lines.count,prefix.count)-1
+            x = prefix.last!.unicodeScalars.count
+            mark = nil
+            return 0
+        }
+        if MacroFilter.verbs.contains(op.lowercased()) && !(op == "DELETE" && (value.isEmpty || value == "1")) {
+            let source = edit.text
+            let (rc,replacement) = try filter.execute(String(words),source,y+1,&message)
+            if let replacement {
+                (lines,trailing) = MacroFilter.split(replacement,separator:eol)
+                y = 0
+                x = 0
+                mark = nil
+            }
+            return rc
+        }
+        if !filter.mask.isEmpty && ["REPLACE","DELETE","INPUT","KEYIN","BACKSPACE","JOIN"].contains(op) {
+            throw Failure("RESET before editing filtered text")
+        }
         let line = lines[y].unicodeScalars
         switch op {
         case "BUILDSUBMENU","BUILDMENUITEM","SHOWMENU":
@@ -223,15 +251,23 @@ private final class XDocument {
     func run(_ spec: String, _ depth: Int = 0) throws {
         guard depth <= 5 else { throw Failure("Too many nested macros") }
         let fm = FileManager.default
+        func absolute(_ path: String) -> Bool {
+            (path as NSString).isAbsolutePath
+        }
         var path = (spec as NSString).expandingTildeInPath
         var args = ""
-        if !path.hasPrefix("/") || !fm.fileExists(atPath:path) {
+        if !absolute(path) || !fm.fileExists(atPath:path) {
             let name = String(spec.prefix(while: { $0 != " " }))
             args = String(spec.dropFirst(name.count+1))
             path = (name as NSString).expandingTildeInPath
-            if !path.hasPrefix("/") {
-                guard let resolved = namedMacroPath(name) else {
-                    throw Failure("X macro not found: "+spec)
+            if !absolute(path) {
+                guard name.range(of:"^[A-Za-z0-9_]+(\\.[xX])?$",options:.regularExpression) != nil else {
+                    throw Failure("Use a macro name or absolute .x path")
+                }
+                let file = (name as NSString).deletingPathExtension.lowercased()+".x"
+                for dir in ["xmacros","macros","orig/xmacros"] {
+                    path = projectRoot+"/"+dir+"/"+file
+                    if fm.fileExists(atPath:path) { break }
                 }
                 path = resolved
             }
@@ -244,6 +280,20 @@ private final class XDocument {
         defer { try? fm.removeItem(at:dir) }
 
         // Each nested macro needs its own VM because SAA callbacks are not reentrant.
+        #if NEPM_HELPER
+        let failed = Failure("Lost connection to nxhost")
+        let requests = Pipe(), responses = Pipe()
+        let socket = responses.fileHandleForWriting
+        let process = Process()
+        process.currentDirectoryURL = dir
+        process.executableURL = toolsDirectory.appendingPathComponent("nxhost" + executableSuffix)
+        process.arguments = [toolsDirectory.appendingPathComponent("xhost.rxbin").path,path,args]
+        #if !os(Windows)
+        process.arguments?.append("--stdio")
+        #endif
+        process.standardInput = responses
+        process.standardOutput = requests
+        #else
         var fds = [Int32](repeating:-1,count:2)
         let failed = Failure("Lost connection to nxhost")
         guard socketpair(AF_UNIX,SOCK_STREAM,0,&fds) == 0 else { throw failed }
@@ -257,20 +307,31 @@ private final class XDocument {
         process.arguments = [resources.appendingPathComponent("xhost.rxbin").path,path,args,"--stdin-socket"]
         process.standardInput = input
         process.standardOutput = FileHandle.nullDevice
+        #endif
         try process.run()
         defer {
             if process.isRunning { process.terminate() }
             process.waitUntilExit()
         }
+        #if !NEPM_HELPER
         try input.close()
+        #endif
         var window: Window?
         var buffer = Data()
+        #if !NEPM_HELPER
         var chunk = [UInt8](repeating:0,count:16384)
+        #endif
         while true {
+            #if NEPM_HELPER
+            let data = requests.fileHandleForReading.availableData
+            guard !data.isEmpty else { throw failed }
+            buffer.append(data)
+            #else
             let count = Darwin.read(fds[0],&chunk,16384)
             if count < 0 && errno == EINTR { continue }
             guard count > 0 else { throw failed }
             buffer.append(contentsOf:chunk.prefix(count))
+            #endif
             guard buffer.last == 0 else { continue }
             let payload = String(decoding:buffer.dropFirst().dropLast(),as:UTF8.self)
             switch buffer.first {

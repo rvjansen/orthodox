@@ -1,10 +1,11 @@
 /* Both editors start an isolated VM. Swift passes its socket on stdin. */
 #include "nxwire.h"
 #include "crexxsaa.h"
-#include <unistd.h>
 #include <fcntl.h>
 #ifdef _WIN32
 #include <io.h>
+#else
+#include <unistd.h>
 #endif
 
 #include <errno.h>
@@ -193,15 +194,26 @@ int main(int argc, char **argv) {
     if (!tools || snprintf(library,sizeof library,"%s/library.rxbin",tools)>=sizeof library) return 1;
 #else
     const char *tools = TOOLS, *library = TOOLS "/library.rxbin";
-    int channel_fd = 3;
-    if (argc == 5 && !strcmp(argv[4],"--stdin-socket")) {
-        channel_fd = dup(STDIN_FILENO);
-        if (channel_fd < 0 || !freopen("/dev/null","r",stdin)) return 1;
+    FILE *channel;
+    if (argc == 5 && !strcmp(argv[4],"--stdio")) {
+        channel = fdopen(dup(STDOUT_FILENO),"w");
+        replies = fdopen(dup(STDIN_FILENO),"r");
+        if (!channel || !replies || !freopen("/dev/null","r",stdin) ||
+            !freopen("/dev/null","w",stdout)) return 1;
+        fcntl(fileno(channel),F_SETFD,FD_CLOEXEC);
+        fcntl(fileno(replies),F_SETFD,FD_CLOEXEC);
         argc--;
+    } else {
+        int channel_fd = 3;
+        if (argc == 5 && !strcmp(argv[4],"--stdin-socket")) {
+            channel_fd = dup(STDIN_FILENO);
+            if (channel_fd < 0 || !freopen("/dev/null","r",stdin)) return 1;
+            argc--;
+        }
+        fcntl(channel_fd,F_SETFD,FD_CLOEXEC);
+        channel = fdopen(channel_fd,"r+");
+        replies = channel;
     }
-    fcntl(channel_fd,F_SETFD,FD_CLOEXEC);
-    FILE *channel = fdopen(channel_fd,"r+");
-    replies = channel;
 #endif
     crexxsaa_context *ctx = NULL;
     int rc = 0;

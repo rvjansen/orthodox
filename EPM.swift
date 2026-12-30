@@ -8,7 +8,7 @@ struct EModule {
 
     init(_ source: String) throws {
         let lexer = try NSRegularExpression(pattern: #"/\*[\s\S]*?\*/|--[^\r\n]*|'(?:''|[^'\r\n])*'|"(?:""|[^"\r\n])*"|\r\n|[\r\n;]|[.\w]+|\|\||<>|==|<=|>=|\S"#)
-        var line = 1, start = 1
+        var line = 1, start = 1, firstOffset = 0, lastOffset = 0
         var words = [String](), active = [String]()
         let text = source as NSString
         for match in lexer.matches(in: source, range: NSRange(location:0,length:text.length)) {
@@ -30,11 +30,17 @@ struct EModule {
                 } else if ["defproc","definit","defkeys","defload","defmain","def","defexit","defselect"].contains(first) {
                     active = []
                 } else {
+                    // Preserve delimiters, interior spaces and case in literal filter commands.
+                    if MacroFilter.verbs.contains(first) && words.dropFirst().first != "=" {
+                        let range = NSRange(location:firstOffset,length:lastOffset-firstOffset)
+                        words = [first,text.substring(with:range)]
+                    }
                     for name in active { commands[name]?.append((start,words)) }
                 }
                 words = []
             } else {
-                if words.isEmpty { start = line }
+                if words.isEmpty { start = line; firstOffset = match.range.location }
+                lastOffset = NSMaxRange(match.range)
                 if token == "'" || token == "\"" { throw Failure("Unclosed string on line \(line)") }
                 words.append(token.first == "'" || token.first == "\"" ? token : token.lowercased())
             }
@@ -51,6 +57,55 @@ struct EModule {
     }
 }
 
+enum Paragraph {
+    static func handles(_ op: String) -> Bool {
+        if op.lowercased() == "splitj" { return true }
+        let prefix = op.prefix(2).lowercased()
+        return (prefix == "ts" || prefix == "tf") && op.dropFirst(2).allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    static func apply(_ request: String, _ text: String, _ offset: Int, _ mask: String) throws -> (String,Int) {
+        guard mask.isEmpty else { throw Failure("Leave the preview before editing lines") }
+        var point = Int32(offset)
+        let reply = String(cString:text_flow(request,text,&point,1))
+        guard reply.first == "T" else { throw Failure(String(reply.dropFirst())) }
+        return (String(reply.dropFirst()),Int(point))
+    }
+}
+
+// A macro edits a private document. Return its visibility with the text
+// so a failed invocation cannot leave a partial filter in the editor.
+struct MacroFilter {
+    static let verbs = ["hex","all","x","exclude","show","reset","f","find","del","delete","c","change"]
+    var mask = ""
+
+    mutating func execute(_ request: String, _ text: String, _ row: Int,
+                          _ message: inout String) throws -> (Int, String?) {
+        let reply = String(cString:line_filter_macro(request,text,mask,Int32(row),Int32(row)))
+        let value = String(reply.dropFirst())
+        switch reply.first {
+        case "V": mask = value
+        case "R": mask = ""
+        case "T": return (0,value)
+        case "D":
+            mask = ""
+            return (0,value)
+        case "E":
+            message = value
+            return (value == "No matches" ? 1 : -6,nil)
+        default: throw Failure("Expected a line filter command or FIND with ALL")
+        }
+        return (0,nil)
+    }
+
+    static func split(_ text: String, separator: String) -> ([String], Bool) {
+        var parts = text.components(separatedBy:separator)
+        let trailing = parts.count > 1 && parts.last == ""
+        if trailing { parts.removeLast() }
+        return (parts,trailing)
+    }
+}
+
 // Evaluate a command against a private copy. Commit only on success.
 final class EBuffer {
     var lines: [String]
@@ -61,7 +116,8 @@ final class EBuffer {
     var vars: [String:String]
     let argument: String
     let separator: String
-    let trailing: Bool
+    var filter = MacroFilter()
+    var trailing: Bool
     var text: String { lines.joined(separator:separator) + (trailing ? separator : "") }
     var cursor: Int {
         let prefix = lines.prefix(row-1).reduce(0) { $0 + $1.utf16.count + separator.utf16.count }
@@ -201,6 +257,30 @@ final class EBuffer {
                     }
                     continue
                 }
+                let paragraph = Paragraph.handles(op)
+                if op == "command" || paragraph || MacroFilter.verbs.contains(op) {
+                    let request = op == "command" ? try evaluate(args) : paragraph ? w.joined(separator:" ") : w[1]
+                    if Paragraph.handles(String(request.prefix(while: { !$0.isWhitespace }))) {
+                        let (result,point) = try Paragraph.apply(request,text,cursor,filter.mask)
+                        (lines,trailing) = MacroFilter.split(result,separator:separator)
+                        let prefix = (result as NSString).substring(to:point).components(separatedBy:separator)
+                        row = min(lines.count,prefix.count)
+                        col = prefix.last!.count+1
+                        vars["rc"] = "0"
+                        continue
+                    }
+                    let (rc,replacement) = try filter.execute(request,text,row,&message)
+                    vars["rc"] = String(rc)
+                    if let replacement {
+                        (lines,trailing) = MacroFilter.split(replacement,separator:separator)
+                        row = 1
+                        col = 1
+                    }
+                    continue
+                }
+                if !filter.mask.isEmpty && ["replaceline","insertline","deleteline","keyin"].contains(op) {
+                    throw Failure("RESET before editing filtered text")
+                }
                 if ["buildsubmenu","buildmenuitem","showmenu"].contains(op) {
                     var fields = [op], expression = [String]()
                     var nesting = 0
@@ -256,4 +336,69 @@ final class EBuffer {
         }
         if !conditions.isEmpty { throw Failure("Missing endif") }
     }
+}
+
+struct MenuState: Codable {
+    struct Entry: Codable {
+        let id: Int
+        let label: String
+        let command: String
+        let separator: Bool
+    }
+    struct Group: Codable {
+        let id: Int
+        var title: String
+        var entries = [Entry]()
+    }
+    var sets: [String:[Group]] = ["default":[]]
+    var active = "default"
+
+    mutating func update(_ operations: [[String]]) throws {
+        guard !operations.isEmpty else { return }
+        var pending = self
+        for fields in operations { try pending.record(fields) }
+        self = pending
+    }
+
+    mutating func record(_ fields: [String]) throws {
+        guard fields.count >= 2, !fields[1].isEmpty else { throw Failure("Expected a menu name") }
+        let name = fields[1].lowercased()
+        if fields[0] == "showmenu" {
+            guard (2...3).contains(fields.count), sets[name] != nil else {
+                throw Failure("Unknown menu set: " + name)
+            }
+            active = name
+            return
+        }
+        guard fields.count >= 4, let id = Int(fields[2]), id > 0 else {
+            throw Failure("Expected a positive submenu ID")
+        }
+        var groups = sets[name] ?? []
+        let index = groups.firstIndex { $0.id == id }
+        switch fields[0] {
+        case "buildsubmenu":
+            let title = fields[3].replacingOccurrences(of:"~",with:"").trimmingCharacters(in:.whitespaces)
+            guard fields.count <= 7, !title.isEmpty, title.lowercased() != "nepm" else {
+                throw Failure("Invalid submenu title or arguments")
+            }
+            if let index { groups[index].title = title }
+            else { groups.append(Group(id:id,title:title)) }
+        case "buildmenuitem":
+            guard let index, (6...8).contains(fields.count), let itemID = Int(fields[3]), itemID > 0 else {
+                throw Failure("Define the submenu first and supply an item ID, label and command")
+            }
+            let separator = fields.count > 6 && fields[6] == "4"
+            let label = fields[4].replacingOccurrences(of:"~",with:"")
+            guard separator || (!label.isEmpty && !fields[5].trimmingCharacters(in:.whitespaces).isEmpty) else {
+                throw Failure("Expected a menu label and command")
+            }
+            let entry = Entry(id:itemID,label:label,command:fields[5],separator:separator)
+            if let i = groups[index].entries.firstIndex(where: { $0.id == itemID }) {
+                groups[index].entries[i] = entry
+            } else { groups[index].entries.append(entry) }
+        default: throw Failure("Unknown menu operation")
+        }
+        sets[name] = groups
+    }
+
 }

@@ -23,9 +23,21 @@ int main(void) {
     if (!AllocConsole()) { fprintf(log,"Cannot allocate a test console\n"); return 1; }
     HANDLE input=CreateFileA("CONIN$",GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_EXISTING,0,NULL);
     if (input==INVALID_HANDLE_VALUE) { fprintf(log,"No console input %lu\n",GetLastError()); return 1; }
+    // CTest redirects the standard handles. Attach the editor to the private
+    // console explicitly while keeping the test log on CTest's stderr.
+    SECURITY_ATTRIBUTES inherit={sizeof inherit,NULL,TRUE};
+    HANDLE screen=CreateFileA("CONOUT$",GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&inherit,OPEN_EXISTING,0,NULL);
+    if (screen==INVALID_HANDLE_VALUE || !SetHandleInformation(input,HANDLE_FLAG_INHERIT,HANDLE_FLAG_INHERIT)) {
+        fprintf(log,"Cannot attach test console %lu\n",GetLastError());
+        return 1;
+    }
     STARTUPINFOA si={sizeof si};
+    si.dwFlags=STARTF_USESTDHANDLES;
+    si.hStdInput=input;
+    si.hStdOutput=si.hStdError=screen;
     char *args[]={".\\nx2.exe","--no-profile",file,NULL};
     HANDLE child=start_child(args,&si,NULL);
+    CloseHandle(screen);
     if (!child) { fprintf(log,"Launcher failed %lu\n",GetLastError()); return 1; }
     int ok=0;
     for (int i=0;i<600;i++) {

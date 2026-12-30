@@ -1,0 +1,1 @@
+Unless the user specifies otherwise, implement and test editor features in both nx2 and nepm across all supported platforms, including X2/ISPF-style line exclusion, filtering, and deletion of excluded or visible lines.

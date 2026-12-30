@@ -50,11 +50,15 @@ static short pair_for(int bg, int fg) {
     static const int pc[] = {0,4,2,6,1,5,3,7,8,12,10,14,9,13,11,15};
     if (!colours) return 0;
     int ink = fg < 0 ? 15 : pc[fg];
-    if (extended_colours && (fg == 10 || fg == 11)) ink = fg == 10 ? 120 : 51;
-    int paper = bg < 0 ? (extended_colours ? 18 : COLOR_BLUE) : pc[bg];
+    static const short vivid[] = {244,111,120,87,210,213,227,231};
+    if (extended_colours && fg >= 8) ink = vivid[fg-8];
     for (int i = 11; i < next_pair; ++i)
         if (pairs[i] == (bg+1)*17+fg+1) return i;
     if (next_pair >= COLOR_PAIRS || next_pair >= 256) return 1;
+    /* Unspecified syntax backgrounds inherit the active DATA colour. */
+    short unused, paper = COLOR_BLUE;
+    if (bg < 0) pair_content(1,&unused,&paper);
+    else paper = pc[bg];
     if (init_pair(next_pair, ink % COLORS, paper % COLORS) == ERR) return 1;
     pairs[next_pair] = (bg+1)*17+fg+1;
     return next_pair++;
@@ -99,11 +103,28 @@ PROCEDURE(set_palette) {
     RESETSIGNAL
 }
 
+/* crxcurses returns [SPECIAL-hex] for F keys above F12. The numeric
+   constants differ between ncurses and PDCurses. */
+PROCEDURE(shifted_key) {
+    long code = strtol(GETSTRING(ARG0), NULL, 16);
+    int number = 0;
+    for (int i = 13; i <= 24; ++i)
+        if (code == KEY_F(i)) number = i;
+    SETINT(RETURN,number);
+    RESETSIGNAL
+}
+
 PROCEDURE(setup) {
     /* Preserve LF (Ctrl-J) separately from CR through crxcurses. */
     nonl();
 #ifndef _WIN32
     define_key("\n",KEY_FIND);
+    static const char *shifted[] = {
+        "\033[1;2P","\033[1;2Q","\033[1;2R","\033[1;2S",
+        "\033[15;2~","\033[17;2~","\033[18;2~","\033[19;2~",
+        "\033[20;2~","\033[21;2~","\033[23;2~","\033[24;2~"
+    };
+    for (int i = 0; i < 12; ++i) define_key(shifted[i],KEY_F(i+13));
     /* xterm modifiers, CSI-u and modifyOtherKeys. crxcurses exposes
        these ncurses key names even on systems without extended F keys. */
     define_key("\033[21;3~",KEY_PREVIOUS);
@@ -134,6 +155,34 @@ PROCEDURE(scan_text) {
     span_count = 0;
     spans = syntax ? keywords_scan(syntax,text,strlen(text),0,&span_count) : NULL;
     SETINT(RETURN,keywords_status(syntax));
+    RESETSIGNAL
+}
+
+PROCEDURE(flow_text) {
+    int point = GETINT(ARG2)-1;
+    const char *reply = text_flow(GETSTRING(ARG0),GETSTRING(ARG1),&point,0);
+    SETINT(ARG2,point+1);
+    SETSTRING(RETURN,(char *)reply);
+    RESETSIGNAL
+}
+PROCEDURE(filter_lines) {
+    const char *reply = line_filter(GETSTRING(ARG0),GETSTRING(ARG1),GETSTRING(ARG2),GETINT(ARG(3)),GETINT(ARG(4)));
+    SETSTRING(RETURN,(char *)reply);
+    RESETSIGNAL
+}
+PROCEDURE(macro_lines) {
+    const char *reply = line_filter_macro(GETSTRING(ARG0),GETSTRING(ARG1),GETSTRING(ARG2),GETINT(ARG(3)),GETINT(ARG(4)));
+    SETSTRING(RETURN,(char *)reply);
+    RESETSIGNAL
+}
+PROCEDURE(overwrite_hex) {
+    const char *reply = hex_edit(GETSTRING(ARG0),GETINT(ARG1),GETINT(ARG2),GETSTRING(ARG(3))[0]);
+    SETSTRING(RETURN,(char *)reply);
+    RESETSIGNAL
+}
+PROCEDURE(preview_lines) {
+    const char *reply = line_preview(GETSTRING(ARG0),GETSTRING(ARG1));
+    SETSTRING(RETURN,(char *)reply);
     RESETSIGNAL
 }
 
@@ -225,7 +274,14 @@ PROCEDURE(draw_line) {
             int fg = span.fg;
             if (span.bg < 0 && fg >= 0 && fg < 7) fg += 8;
             bold = fg >= 8 || fg < 0;
-            pair = pair_for(span.bg,fg);
+#ifdef _WIN32
+            /* Use the native bold yellow pair for default string highlighting.
+               Keep custom palettes and explicit backgrounds independent. */
+            if (fg == 14 && span.bg == -1 && !styled)
+                pair = 5;
+            else
+#endif
+                pair = pair_for(span.bg,fg);
         }
         attrset((colours ? COLOR_PAIR(pair) : (marked ? A_REVERSE : 0)) | (bold ? A_BOLD : 0));
         if (ch == L'\t' || left < 0 || left+width > area) {
@@ -255,13 +311,26 @@ PROCEDURE(gutter) {
 PROCEDURE(set_style) {
     int n = GETINT(ARG0);
     if (n > 7 && n <= 10 && (!colours || n >= COLOR_PAIRS)) n = 4;
-    if (n >= 1 && n <= 10)
-        attrset((colours ? COLOR_PAIR(n) : (n==2 || n==4 ? A_REVERSE : 0)) | (!colours || bright[n] ? A_BOLD : 0));
+    if (n >= 1 && n <= 10) {
+        attr_t attr = (!colours || bright[n] ? A_BOLD : 0);
+        /* paint leaves the last cell blank to avoid wrapping at the corner. */
+        if (n != 1 && getcurx(stdscr) == 0) {
+            int y = getcury(stdscr);
+            mvchgat(y,COLS-1,1,attr,colours ? n : 0,NULL);
+            move(y,0);
+        }
+        attrset((colours ? COLOR_PAIR(n) : (n==2 || n==4 ? A_REVERSE : 0)) | attr);
+    }
     RESETSIGNAL
 }
 
 #include "nxsession.h"
 LOADFUNCS
+ADDPROC(flow_text,"nxnative.textflow","b",".string","request=.string,text=.string,expose point=.int");
+ADDPROC(filter_lines,"nxnative.linefilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");
+ADDPROC(macro_lines,"nxnative.macrofilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");
+ADDPROC(overwrite_hex,"nxnative.hexdigit","b",".string","text=.string,row=.int,col=.int,digit=.string");
+ADDPROC(preview_lines,"nxnative.preview","b",".string","text=.string,mask=.string");
 ADDPROC(set_palette,"nxnative.palette","b",".void","id=.int,fg=.int,bg=.int");
 ADDPROC(convert_eol,"nxnative.crlf","b",".string","text=.string,encode=.int");
 ADDPROC(gutter,"nxnative.gutter","b",".void","y=.int,active=.int,width=.int");
@@ -269,6 +338,7 @@ ADDPROC(run_filter,"nxnative.filter","b",".string","path=.string,data=.string");
 ADDPROC(start_macro,"nxnative.start","b",".string","name=.string,params=.string");
 ADDPROC(assign_macro,"nxnative.assign","b",".void","name=.string,value=.string");
 ADDPROC(reply_macro,"nxnative.reply","b",".string","status=.int");
+ADDPROC(shifted_key,"nxnative.shiftedkey","b",".int","code=.string");
 ADDPROC(setup,"nxnative.setup","b",".void","");
 ADDPROC(scan_text,"nxnative.scan","b",".int","root=.string,name=.string,text=.string,reload=.int");
 ADDPROC(line_index,"nxnative.lines","b",".int","text=.string,expose offsets=.int[]");
