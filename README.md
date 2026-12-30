@@ -500,10 +500,15 @@ Use `--no-profile` to skip the personal profile. The smoke test opens a
 private console, edits a CRLF file with spaces in its name, runs `xupper`,
 saves, quits and checks the resulting bytes.
 
-By default the Windows build uses EPM keyword tables. The optional
-`-DDSLSH=C:/apps/DSL-Syntax-Highlighter` requires a matching compiler
-with `--syntaxhighlight` enabled. The Windows cREXX snapshot at
-`227f77d70dd4` lacks that switch. The editor falls back to keyword tables.
+By default the Windows build uses EPM keyword tables. For DSLSH, add
+`-DDSLSH=C:/apps/DSL-Syntax-Highlighter` to the CMake configuration
+for nx2 or the GUI syntax DLL. Use a matching compiler with
+`--syntaxhighlight` enabled. If your runtime lacks that switch, add
+`-DDSLSH_RXC=C:/apps/parser/bin/rxc.exe` to select a separate syntax
+server. Keep that executable available after building. By default nx2
+looks beside rxvme.exe and the GUI uses NX2_TOOLS or the executable search path.
+Rebuild the plugin or DLL used by your launcher and restart the editor.
+
 Cross-compiling builds the native components only. Compile the two
 bytecode files with the matching Windows cREXX tools.
 

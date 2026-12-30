@@ -229,7 +229,14 @@ PROCEDURE(draw_line) {
             int fg = span.fg;
             if (span.bg < 0 && fg >= 0 && fg < 7) fg += 8;
             bold = fg >= 8 || fg < 0;
-            pair = pair_for(span.bg,fg);
+#ifdef _WIN32
+            /* Use the native bold yellow pair for default string highlighting.
+               Keep custom palettes and explicit backgrounds independent. */
+            if (fg == 14 && span.bg == -1 && !styled)
+                pair = 5;
+            else
+#endif
+                pair = pair_for(span.bg,fg);
         }
         attrset((colours ? COLOR_PAIR(pair) : (marked ? A_REVERSE : 0)) | (bold ? A_BOLD : 0));
         if (ch == L'\t' || left < 0 || left+width > area) {
