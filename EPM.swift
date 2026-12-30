@@ -57,6 +57,22 @@ struct EModule {
     }
 }
 
+enum Paragraph {
+    static func handles(_ op: String) -> Bool {
+        if op.lowercased() == "splitj" { return true }
+        let prefix = op.prefix(2).lowercased()
+        return (prefix == "ts" || prefix == "tf") && op.dropFirst(2).allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    static func apply(_ request: String, _ text: String, _ offset: Int, _ mask: String) throws -> (String,Int) {
+        guard mask.isEmpty else { throw Failure("Leave the preview before editing lines") }
+        var point = Int32(offset)
+        let reply = String(cString:text_flow(request,text,&point,1))
+        guard reply.first == "T" else { throw Failure(String(reply.dropFirst())) }
+        return (String(reply.dropFirst()),Int(point))
+    }
+}
+
 // A macro edits a private document. Return its visibility with the text
 // so a failed invocation cannot leave a partial filter in the editor.
 struct MacroFilter {
@@ -241,8 +257,18 @@ final class EBuffer {
                     }
                     continue
                 }
-                if op == "command" || MacroFilter.verbs.contains(op) {
-                    let request = op == "command" ? try evaluate(args) : w[1]
+                let paragraph = Paragraph.handles(op)
+                if op == "command" || paragraph || MacroFilter.verbs.contains(op) {
+                    let request = op == "command" ? try evaluate(args) : paragraph ? w.joined(separator:" ") : w[1]
+                    if Paragraph.handles(String(request.prefix(while: { !$0.isWhitespace }))) {
+                        let (result,point) = try Paragraph.apply(request,text,cursor,filter.mask)
+                        (lines,trailing) = MacroFilter.split(result,separator:separator)
+                        let prefix = (result as NSString).substring(to:point).components(separatedBy:separator)
+                        row = min(lines.count,prefix.count)
+                        col = prefix.last!.count+1
+                        vars["rc"] = "0"
+                        continue
+                    }
                     let (rc,replacement) = try filter.execute(request,text,row,&message)
                     vars["rc"] = String(rc)
                     if let replacement {

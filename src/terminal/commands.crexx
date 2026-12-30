@@ -37,9 +37,10 @@ commandkey: procedure = .string expose cmd editing cp historyPos historySize his
     when key = "Escape" then editing = 0
     when key = "Enter" then do
       editing = 0
-      if strip(cmd) <> "" then do
+      if strip(cmd) <> "" & lower(word(cmd,1)) <> "retrieve" then do
         historySize = historySize+1
         history[historySize] = cmd
+        historyPos = historySize+1
       end
       return strip(cmd)
     end
@@ -74,6 +75,12 @@ binding: procedure = .string
   if n = 0 then return ""
   if left(key,4) = "Alt-" then return "mark" word(actions,n)
   return word(actions,n)
+
+flowcommand: procedure = .int
+  arg op = .string
+  if upper(op) = "SPLITJ" then return 1
+  if left(upper(op),2) <> "TF" & left(upper(op),2) <> "TS" then return 0
+  return verify(substr(op,3),"0123456789") = 0
 
 wordchar: procedure = .int
   arg ch = .string

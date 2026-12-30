@@ -72,3 +72,23 @@ with TemporaryDirectory() as directory:
     off = run("linked", "hexview", "ABC", module="defc hexview\n hex\n", visibility="HEX")
     assert off["visibility"] == "" and off["text"] == "ABC", off
 print("X2 and EPM HEX commands passed")
+
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "paragraph.x"
+    path.write_text("address X\n'TS0'\n'TF12'\nexit rc\n")
+    for kind, spec, args in [
+        ("x", str(path), {}),
+        ("linked", "paragraph", {"module": "defc paragraph\n ts0\n command 'TF 12'\n"})]:
+        result = run(kind, spec, "😀 two\r\nthree\r\n\r\nfour", offset=2, **args)
+        assert result["text"] == "😀\r\ntwo three\r\n\r\nfour" and result["offset"] == 4, result
+print("Paragraph macros passed")
+
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "splitj.x"
+    path.write_text("address X\n'SPLITJ'\nexit rc\n")
+    original = "😀  two\r\nlast"
+    split = run("x", str(path), original, offset=3)
+    assert split["text"] == "😀 \r\n two\r\nlast" and split["offset"] == 3, split
+    joined = run("linked", "joinhere", split["text"], offset=split["offset"], module="defc joinhere\n splitj\n")
+    assert joined["text"] == original and joined["offset"] == 3, joined
+print("SPLITJ across X2 and E macros passed")

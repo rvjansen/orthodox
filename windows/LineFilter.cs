@@ -12,6 +12,21 @@ sealed partial class Editor
     [DllImport(Library)] static extern IntPtr line_filter(byte[] request, byte[] source, byte[] mask, int first, int last);
     [DllImport(Library)] static extern IntPtr line_preview(byte[] source, byte[] mask);
     [DllImport(Library)] static extern IntPtr hex_edit(byte[] source, int row, int column, int digit);
+    [DllImport(Library)] static extern IntPtr text_flow(byte[] request, byte[] source, ref int point, int utf16);
+
+    void EditParagraph(string request)
+    {
+        if (visibility.Length != 0) throw new ArgumentException("Leave the preview before editing lines");
+        var doc = text.TextDocument;
+        string original = Plain();
+        int point = Math.Min(original.Length, doc.Selection.StartPosition);
+        string reply = Marshal.PtrToStringUTF8(text_flow(Bytes(request), Bytes(original), ref point, 1))!;
+        if (!reply.StartsWith('T')) throw new ArgumentException(reply.Length > 0 ? reply[1..] : "Use TS or TF");
+        if (reply[1..] != original)
+            doc.GetRange(0, original.Length).SetText(TextSetOptions.None, reply[1..]);
+        Select(point, 0);
+    }
+
     readonly TextBox preview = new() { AcceptsReturn = true, IsReadOnly = true,
         TextWrapping = TextWrapping.NoWrap, Visibility = Visibility.Collapsed };
     string visibility = "";

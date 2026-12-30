@@ -15,13 +15,19 @@ extension: procedure = .string
 keyname: procedure = .string
   arg which = .string
   which = upper(strip(which))
+  if left(which,6) = "SHIFT-" then which = "S-" || substr(which,7)
+  if left(which,2) = "S-" then do
+    number = wordpos(substr(which,3),"F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12")
+    if number = 0 then return ""
+    return "F" || (number+12)
+  end
   if which = "PGUP" then which = "PAGEUP"
   if which = "PGDN" then which = "PAGEDOWN"
   if left(which,2) = "C-" then which = "CTRL-" || substr(which,3)
   if left(which,2) = "A-" then which = "ALT-" || substr(which,3)
   if which = "CTRL-DEL" then which = "CTRL-DELETE"
   if wordpos(which,"ALT-F10 CTRL-DELETE CTRL-ENTER") > 0 then return which
-  if wordpos(which,"F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 TAB ENTER INSERT DELETE BACKSPACE HOME END UP DOWN LEFT RIGHT PAGEUP PAGEDOWN") > 0 then return which
+  if wordpos(which,"F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 F13 F14 F15 F16 F17 F18 F19 F20 F21 F22 F23 F24 TAB ENTER INSERT DELETE BACKSPACE HOME END UP DOWN LEFT RIGHT PAGEUP PAGEDOWN") > 0 then return which
   if left(which,5) = "CTRL-" & length(which) = 6 & pos(right(which,1),"ABCDEFGJKLNOPQRSTUVWXYZ") > 0 then return which
   if left(which,4) = "ALT-" & length(which) = 5 & pos(right(which,1),"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") > 0 then return which
   return ""
@@ -146,9 +152,24 @@ mappedkey: procedure = .string
   if left(which,4) = "ALT-" & length(which) = 5 then which = "Alt-" || lower(right(which,1))
   return setting(config,ext,"KEY" upper(which),binding(which))
 
+functionlegend: procedure = .string
+  arg config = .string, ext = .string, capacity = .int, shifted = .int
+  labels = "Help Split/Join Quit Save Name Edit PgUp PgDn Undo Redo Prev Next"
+  result = ""
+  do i = 1+12*shifted to 12+12*shifted
+    hint = keyhint(config,ext,"F" || i,word(labels,i))
+    if hint = "" then iterate
+    if length(result)+length(hint)+1 > capacity then leave
+    result = result hint
+  end
+  if result = "" & shifted then result = " Shift F1-F12 unassigned"
+  if length(result)+12 <= capacity then result = result || " Esc Command"
+  return result
+
 keyhint: procedure = .string
   arg config = .string, ext = .string, which = .string, label = .string
   action = setting(config,ext,"KEY" which,"")
+  if action = "" & label = "" then return ""
   if action = "" then return which label
   return which || " " || left(action,min(14,length(action)))
 

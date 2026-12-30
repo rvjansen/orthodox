@@ -81,3 +81,28 @@ for source, row, col, digit in [(b"abc", 1, 1, "2"), (b"a", 2, 2, "f"),
                                 ("😀".encode(), 2, 2, "8"), (b"ABC", 3, 1, "g")]:
     assert library.hex_edit(source, row, col, ord(digit)).startswith(b"E")
 print("Hex view and UTF-8 edits passed")
+
+from syntax import paragraph_edit
+
+assert paragraph_edit("TS", "one two", 3) == ("one\n\ntwo", 4)
+assert paragraph_edit("TS0", "é🦄    two", 3) == ("é🦄\ntwo", 3)
+assert paragraph_edit("TS 2", "  one two\r\n    three", 5) == ("  one\r\n    \r\n\r\n    two\r\n    three", 11)
+assert paragraph_edit("TF10", "  one two\n    three four\n  \nnext", 2) == ("  one two\n    three\n    four\n  \nnext", 2)
+assert paragraph_edit("tf 7", "a\nb  c\nabcdefghi\nd", 2) == ("a\nb c\nabcdefghi\nd", 2)
+assert paragraph_edit("TF", "é\r\n😀 two\r\n\r\n  next", 0) == ("é 😀 two\r\n\r\n  next", 0)
+for invalid in ("TF0", "TF -1", "TS 1x", "TF 1"):
+    try:
+        paragraph_edit(invalid, "  text", 0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(invalid)
+print("Paragraph commands passed")
+
+for text, offset in [("ab  cd", 3), ("  indented", 0), ("one\r\nα😀b\r\n", 7),
+                     ("first\rnext", 2), ("abc", 3), ("a\tb", 1)]:
+    split, position = paragraph_edit("SPLITJ", text, offset)
+    assert position == offset and split != text
+    assert paragraph_edit("splitj", split, position) == (text, offset)
+assert paragraph_edit("SPLITJ", "one\r\n  two", 3) == ("one  two", 3)
+print("SPLITJ round trips passed")

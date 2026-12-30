@@ -86,6 +86,31 @@ sealed partial class Editor
             Check(Plain() == "aBC\rxyz", "Hex overwrite");
             await Execute("HEX");
             Check(visibility == "", "Hex toggle");
+            await Execute("KEY F12 = retrieve");
+            await Execute("KEY F11 = retrieve +");
+            await Execute("KEY F5");
+            await Execute("KEY F6");
+            await Execute(bindings[12], false);
+            Check(command.Text == "KEY F6" && pfline.Text.Contains("F12 retrieve"), "Retrieve command");
+            await Execute(bindings[12], false);
+            Check(command.Text == "KEY F5", "Previous command");
+            await Execute(bindings[11], false);
+            Check(command.Text == "KEY F6", "Next command");
+            await Execute("KEY SHIFT-F1 = retrieve");
+            await Execute("KEY S-F12 = retrieve +");
+            await Execute("PFLINE SHIFT");
+            Check(bindings[13] == "retrieve" && bindings[24] == "retrieve +", "Shifted aliases");
+            Check(pfline.Text == "F13 retrieve    F24 retrieve +", "Shifted legend");
+            text.TextDocument.SetText(TextSetOptions.None, "one two\rthree\r\rfour");
+            Select(3, 0);
+            await Execute("SPLITJ");
+            Check(Plain() == "one\r two\rthree\r\rfour" && text.TextDocument.Selection.StartPosition == 3, "Split in place");
+            await Execute("SPLITJ");
+            Check(Plain() == "one two\rthree\r\rfour" && text.TextDocument.Selection.StartPosition == 3, "Join in place");
+            await Execute("TS0");
+            Check(Plain() == "one\rtwo\rthree\r\rfour" && text.TextDocument.Selection.StartPosition == 4, "Text split");
+            await Execute("TF12");
+            Check(Plain() == "one\rtwo three\r\rfour", "Text flow");
             Environment.ExitCode = 0;
         }
         catch (Exception error)

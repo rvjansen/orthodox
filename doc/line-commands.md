@@ -7,6 +7,57 @@ in nx2 are line numbers, not command fields.
 Commands apply to both editors unless a section names one. Command names
 ignore case. Line numbers start at 1.
 
+## Function keys and command history
+
+Use `KEYS` to see the current assignments or `KEY F5` to check a single
+key. In nx2, use the arrows or Page Up and Page Down to scroll the list.
+Press Esc to close it. The list includes bindings for the current file
+extension and shows the full command even when the footer shortens it.
+
+| Command | Effect |
+| --- | --- |
+| `RETRIEVE` or `RETRIEVE -` | Recall the preceding command for editing. |
+| `RETRIEVE +` | Move forward through command history. |
+| `KEY F12 = RETRIEVE` | Recall a command from the text area without pressing Esc. |
+| `KEY F11 = RETRIEVE +` | Assign forward recall to F11. |
+| `PFLINE AUTO` | Display live function-key assignments at the bottom of the window. |
+
+After assigning those keys, press F12 repeatedly to go back and F11 to go
+forward. Edit the recalled command and press Enter to run it, or press Esc
+to cancel. Recall itself does not add a history entry.
+
+In nx2 the example replaces Next file and Previous file for this session.
+To keep the assignments, put the `KEY` lines in `~/.nx2.pro`. The automatic
+footer fits as many keys as the terminal allows. If your profile supplies
+a custom legend, `PFLINE NORMAL` restores it after `PFLINE AUTO`.
+
+In nepm, function-key assignments last for the current window. The footer
+appears when you assign a key. Use `KEY F12 = NOP` to remove that assignment.
+
+### Shifted function keys
+
+Shift-F1 through Shift-F12 correspond to F13 through F24. Add 12 to the
+function-key number. For example, `KEY SHIFT-F5`, `KEY S-F5` and `KEY F17`
+all query the same assignment. Shifted keys start unassigned.
+
+To browse command history without changing the normal F11 and F12 bindings,
+enter these commands or put the two KEY lines in your nx2 profile.
+
+```text
+KEY F13 = RETRIEVE
+KEY F14 = RETRIEVE +
+PFLINE SHIFT
+```
+
+Press Shift-F1 to recall older commands and Shift-F2 to move forward.
+`PFLINE SHIFT` shows the shifted assignments unless an nx2 profile supplies
+its own `S-PFLine` legend. Use `PFLINE NORMAL` to return to the normal display.
+Changing the legend does not change the bindings.
+
+If `KEY F13` shows the expected command but Shift-F1 does nothing, check
+the system and terminal shortcuts. nx2 needs a distinct sequence for the
+shifted key. Some keyboards also require Fn to send a function key.
+
 ## Find a line
 
 | Command | Effect |
@@ -107,6 +158,60 @@ will delete the entire document. Use `RESET` to cancel the filter.
 
 When the view contains the lines you want to keep, run `DEL ALL X`.
 Use Undo to restore deleted lines. `RESET` does not undo a deletion.
+
+## Split, join and reflow text
+
+Position the cursor in the document before pressing Esc. You can also bind
+these commands to function keys or use them in X2 and nepm E macros.
+Leave a filtered view with `RESET` and a hex view with `HEX OFF` first.
+
+### Split and rejoin at the same position
+
+`SPLITJ` inserts a line break immediately before the cursor character.
+The cursor stays at the end of the first part. At a line break, `SPLITJ`
+removes just that break. Press the same key again without moving to restore
+the original line, including all spaces and tabs.
+
+For example, enter `KEY F2 = SPLITJ` and place the cursor between the two
+spaces in `one  two`. The vertical bar below shows the cursor.
+
+```text
+Before        one | two
+
+First F2      one |
+               two
+
+Second F2     one | two
+```
+
+This binding is optional. The default nx2 F2 command, `SPLITJOIN`, moves
+the cursor to the second line after splitting.
+
+### Make room for text and reflow a paragraph
+
+| Command | Effect |
+| --- | --- |
+| `TS` | Split at the cursor and place the cursor on a blank line between the two parts. |
+| `TS2` or `TS 2` | Leave two blank lines for new text. |
+| `TS0` | Split without an intervening blank line. Move to the start of the continuation text. |
+| `TF` | Reflow from the current line through the last nonblank line of the paragraph, using column 80 as the right margin. |
+| `TF72` or `TF 72` | Reflow to column 72. |
+
+`TS` removes spaces and tabs at the split and aligns the continuation
+with the paragraph. Use `SPLITJ` when you need to preserve the spacing.
+
+`TF` starts with the whole current line, even when the cursor is in the
+middle of a word. It stops at a blank or whitespace-only line or the end
+of the document. It preserves the first line's indentation and uses the
+following line's indentation for continuations at the start of a paragraph.
+It separates words with one space and leaves long words intact. Tabs in
+indentation use eight-column stops. Other characters count as one column
+per Unicode scalar.
+
+For example, place the cursor on the space in `one two`, enter `TS`,
+then type `new` on the blank line. Move back to the line containing
+`one` and enter `TF` to produce `one new two`. An unfilled blank line
+ends the paragraph, so use `TS0` if you want to reflow immediately.
 
 ## Work with a range
 

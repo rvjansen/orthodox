@@ -307,6 +307,152 @@ string filterCommand(string_view request, string_view text, string_view prior, i
 }
 } // namespace
 
+// Convert between UTF-8 byte positions and the editor's cursor units.
+namespace {
+int cursorUnits(string_view s, bool utf16) {
+    int length = 0;
+    for (unsigned char c : s)
+        if ((c & 192) != 128) length += 1 + (utf16 && c >= 240);
+    return length;
+}
+
+size_t paragraphColumns(string_view s) {
+    size_t width = 0;
+    for (unsigned char c : s) {
+        if (c == '\t') width += 8-width%8;
+        else if ((c & 192) != 128) ++width;
+    }
+    return width;
+}
+
+string paragraphEdit(string_view request, string_view text, int &point, bool utf16) {
+    request = trimLineArg(request);
+    bool toggle = upper(request) == "SPLITJ";
+    auto op = upper(request.substr(0,2));
+    if (!toggle && op != "TS" && op != "TF") return {};
+    bool split = toggle || op == "TS";
+    if (!toggle && request.size() > 2 && string_view(" \t0123456789").find(request[2]) == string_view::npos)
+        return {}; // allow macro names beginning with TS or TF
+    auto option = trimLineArg(request.substr(2));
+    int number = split ? 1 : 80;
+    if (!toggle && !option.empty()) {
+        if (option.size() > 5 || option.find_first_not_of("0123456789") != option.npos)
+            return "EExpected a numeric argument";
+        number = stoi(string(option));
+        if (split && number > 9999) return "EUse TS0 through TS9999";
+        if (!split && !number) return "EUse a positive right margin";
+    }
+
+    auto lines = records(text);
+    size_t i = 0;
+    int start = 0;
+    while (i < lines.size()) {
+        int end = start + cursorUnits(lines[i].body,utf16);
+        if (point <= end) break;
+        start = end + int(lines[i].ending.size());
+        ++i;
+    }
+    if (i == lines.size() || point < start) return "EPlace the cursor on a text line";
+    auto body = lines[i].body;
+    auto eol = lines[i].ending;
+    if (eol.empty()) eol = i ? lines[i-1].ending : string_view("\n");
+    size_t cut = 0;
+    if (split) {
+        int offset = start;
+        while (cut < body.size() && offset < point) {
+            unsigned char ch = body[cut++];
+            offset += 1 + (utf16 && ch >= 240);
+            while (cut < body.size() && (body[cut] & 192) == 128) ++cut;
+        }
+        if (offset != point) return "EInvalid cursor position";
+    }
+    if (toggle) {
+        // The caret stays before the separator, so repeating SPLITJ
+        // removes exactly the break we inserted, including both CRLF bytes.
+        const size_t at = body.data()-text.data()+cut;
+        string result = "T";
+        result += text.substr(0,at);
+        if (cut == body.size() && !lines[i].ending.empty())
+            result += text.substr(at+eol.size());
+        else {
+            result += eol;
+            result += text.substr(at);
+        }
+        return result;
+    }
+    auto first = body.find_first_not_of(" \t");
+    if (first == body.npos) return "EPlace the cursor on a nonblank line";
+    auto indent = body.substr(0,first);
+    auto continuation = indent;
+    if (i+1 < lines.size() && (i == 0 || trimLineArg(lines[i-1].body).empty())) {
+        auto next = lines[i+1].body;
+        auto n = next.find_first_not_of(" \t");
+        if (n != next.npos) continuation = next.substr(0,n);
+    }
+    string result = "T";
+    result += text.substr(0,body.data()-text.data());
+    size_t last = i;
+    if (split) {
+        auto left = body.substr(0,cut);
+        left = left.substr(0,left.find_last_not_of(" \t")+1);
+        auto right = body.substr(cut);
+        auto nonspace = right.find_first_not_of(" \t");
+        if (nonspace != right.npos) right.remove_prefix(nonspace);
+        else right = {};
+        result += left;
+        result += eol;
+        result += continuation;
+        point = cursorUnits(string_view(result).substr(1),utf16);
+        for (int n = 0; n < number; ++n) {
+            result += eol;
+            if (n+1 == number) result += continuation;
+        }
+        result += right;
+    } else {
+        const size_t margin = size_t(number);
+        const size_t base = paragraphColumns(continuation);
+        size_t col = paragraphColumns(indent);
+        if (margin <= max(base,col)) return "ERight margin is inside indentation";
+        result += indent;
+        point = start + cursorUnits(indent,utf16);
+        bool hasWord = false;
+        for (size_t j = i; j < lines.size(); ++j) {
+            auto line = trimLineArg(lines[j].body);
+            if (line.empty()) break;
+            last = j;
+            while (!line.empty()) {
+                auto word = line.substr(0,line.find_first_of(" \t"));
+                auto width = paragraphColumns(word);
+                if (hasWord && col+1+width > margin) {
+                    result += eol;
+                    result += continuation;
+                    col = base;
+                } else if (hasWord) {
+                    result += ' ';
+                    ++col;
+                }
+                result += word;
+                col += width;
+                hasWord = true;
+                line.remove_prefix(word.size());
+                auto n = line.find_first_not_of(" \t");
+                if (n == line.npos) break;
+                line.remove_prefix(n);
+            }
+        }
+    }
+    auto tail = lines[last].body;
+    result += text.substr(tail.data()-text.data()+tail.size());
+    return result;
+}
+} // namespace
+
+const char *text_flow(const char *request, const char *text, int *point, int utf16) {
+    static thread_local string result;
+    result = paragraphEdit(request,text,*point,utf16 != 0);
+    return result.c_str();
+}
+
 const char *line_filter(const char *request, const char *text, const char *mask, int row, int last) {
     static thread_local string result;
     result = filterCommand(request,text,mask,row,last);

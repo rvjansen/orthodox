@@ -116,6 +116,11 @@ readkey: procedure = .int
     when event == '13'x then event = "Ctrl-s"
     when event == '09'x then event = "Tab"
     when event == "[FIND]" then event = "Ctrl-j"
+    when left(event,9) == "[SPECIAL-" then do
+      number = nxnative..shiftedkey(substr(event,10))
+      if number = 0 then return 0
+      event = "F" || number
+    end
     when event == "[PREVIOUS]" then event = "Alt-F10"
     when event == "[CANCEL]" then event = "Ctrl-Delete"
     when event == "[REDO]" then event = "Ctrl-Enter"

@@ -88,7 +88,7 @@ sealed partial class Editor : Window
         var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
         footer.Children.Add(mode);
         footer.Children.Add(status);
-        foreach (FrameworkElement child in new FrameworkElement[] { menuRow, bar, text, command, footer })
+        foreach (FrameworkElement child in new FrameworkElement[] { menuRow, bar, text, command, footer, pfline })
         {
             Grid.SetRow(child, grid.RowDefinitions.Count);
             grid.RowDefinitions.Add(new RowDefinition { Height = child == text ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
@@ -215,15 +215,30 @@ sealed partial class Editor : Window
         return true;
     }
 
-    async Task Execute(string request)
+    async Task Execute(string request, bool remember = true)
     {
         request = request.Trim();
         if (request.Length == 0) return;
-        history.Add(request);
-        index = history.Count;
+        var tokens = request.Split(' ', 2);
+        var op = tokens[0].ToLowerInvariant();
+        if (remember && op != "retrieve")
+        {
+            history.Add(request);
+            index = history.Count;
+        }
         command.Text = "";
         text.Focus(FocusState.Programmatic);
-        var tokens = request.Split(' ', 2);
+        if (op == "splitj" || ((op.StartsWith("ts", StringComparison.Ordinal) || op.StartsWith("tf", StringComparison.Ordinal))
+            && op[2..].All(char.IsAsciiDigit)))
+        {
+            EditParagraph(request);
+            return;
+        }
+        if (op is "retrieve" or "keys" or "key" or "pfline")
+        {
+            await KeyCommand(op, tokens.Length == 2 ? tokens[1].Trim() : "");
+            return;
+        }
         if (tokens[0].ToLowerInvariant() is "hex" or "all" or "x" or "exclude" or "show" or "reset" or "f" or "find" or "del" or "delete" or "mark" or "c" or "change")
         {
             if (FilterLines(request)) return;

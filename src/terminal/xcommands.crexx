@@ -148,6 +148,21 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
     status = 0
     failure = ""
     select
+      when browse = current & flowcommand(op) then do
+        if visibility <> "" then failure = "Leave the preview before editing lines"
+        else do
+          flowed = nxnative..textflow(command,buffer,caret)
+          if left(flowed,1) = "T" then do
+            buffer = substr(flowed,2)
+            mark = ""
+            changed = 1
+          end
+          else do
+            status = -6
+            message = substr(flowed,2)
+          end
+        end
+      end
       when filterReply <> "" then do
         code = left(filterReply,1)
         value = substr(filterReply,2)

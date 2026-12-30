@@ -91,6 +91,16 @@ private final class XDocument {
         let op = words.prefix(while: { $0 != " " }).uppercased()
         let arg = String(words.dropFirst(op.count+1))
         let value = arg.trimmingCharacters(in:.whitespaces)
+        if Paragraph.handles(op) {
+            let original = edit
+            let (result,point) = try Paragraph.apply(String(words),original.text,original.offset,filter.mask)
+            (lines,trailing) = MacroFilter.split(result,separator:eol)
+            let prefix = (result as NSString).substring(to:point).components(separatedBy:eol)
+            y = min(lines.count,prefix.count)-1
+            x = prefix.last!.unicodeScalars.count
+            mark = nil
+            return 0
+        }
         if MacroFilter.verbs.contains(op.lowercased()) && !(op == "DELETE" && (value.isEmpty || value == "1")) {
             let source = edit.text
             let (rc,replacement) = try filter.execute(String(words),source,y+1,&message)

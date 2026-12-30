@@ -650,6 +650,15 @@ Rectangle columns count characters, so tabs and wide glyphs may not align.
 Undo groups consecutive typing and stores up to 150 snapshots. This version
 targets modest UTF-8 files with LF or CRLF. Run `make test-nx2` for tests.
 
+### Split and reflow text in nx2 and nepm
+
+Use `KEY F2 = SPLITJ` to split at the cursor and press F2 again to
+rejoin at the same position. The default nx2 F2 binding stays unchanged
+until you reassign it. For paragraph editing, `TS` makes room for new
+text and `TF` reflows from the current line to the next blank line.
+See [Split, join and reflow text](doc/line-commands.md#split-join-and-reflow-text)
+for spacing, indentation and margin options.
+
 ### Editing hexadecimal digits in nx2 and nepm
 
 Enter `HEX ON` to see each line followed by its high and low hexadecimal
@@ -766,7 +775,13 @@ Press Esc to enter any of these commands.
 | `profile ~/other.pro` | Load another profile |
 | `profile reload` | Reread the active file and discard session overrides |
 | `profile reset` | Restore built-in settings |
+| `keys` | Browse active bindings. Use the arrows to scroll and Esc to close |
 | `key F4` | Show a command binding |
+| `key F13 = retrieve` | Bind Shift-F1. `S-F1` and `SHIFT-F1` are aliases for F13 |
+| `pfline shift` | Show shifted bindings (F13–F24) or the profile’s custom shifted legend |
+| `key F12 = retrieve` | Recall the last command for editing. Press again to go further back |
+| `key F11 = retrieve +` | Move forward through the recalled commands |
+| `pfline auto` | Show the live function-key legend, overriding custom profile text |
 | `key F6 = macro xupper` | Bind F6 for this session |
 | `key F6 = nop` | Disable F6 |
 | `synonym stamp = macro date` | Allow `stamp iso` to run `macro date iso` |
@@ -816,7 +831,9 @@ Alt-F10 are `eraseeol` and `previous_file`.
 
 The profile accepts inline and multiline `/* ... */` comments, named PC
 colours such as `COLOUR DATA = Light Grey on Blue`, and quoted PFLine
-legends. nx2 fits the normal legend to the terminal. Use `pfline shift`,
+legends. By default nx2 displays as many of F1–F12 as fit the terminal,
+using the active bindings. See [function keys and command history](doc/line-commands.md#function-keys-and-command-history)
+for examples in both editors. Use `pfline shift`,
 `pfline ctrl`, `pfline alt` or `pfline normal` to select a legend manually.
 Terminals generally do not report changes to modifier keys alone.
 

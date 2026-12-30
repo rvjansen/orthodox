@@ -11,6 +11,8 @@ const char *line_filter(const char *request, const char *text, const char *mask,
 const char *line_filter_macro(const char *request, const char *text, const char *mask, int row, int last);
 // HEX is a distinct preview mode. Overwrite one digit at a one-based display position.
 const char *hex_edit(const char *text, int row, int column, int digit);
+// TS/TF/SPLITJ. In/out zero-based cursor in scalars or UTF-16. T text, E error, empty unhandled.
+const char *text_flow(const char *request, const char *text, int *point, int utf16);
 const char *line_preview(const char *text, const char *mask);
 typedef struct KeywordSet KeywordSet;
 typedef struct { size_t start, length; int bg, fg; } ColourSpan;

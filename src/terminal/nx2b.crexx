@@ -84,6 +84,8 @@ main: procedure = .int expose ring total current serial path savedPath original 
     return 1
   end
   profileChanged = 1
+  keyLine = ""
+  legendChanged = 1
   legend = "PFLINE"
   xWidth = 0
   xHeight = 0
@@ -306,8 +308,14 @@ main: procedure = .int expose ring total current serial path savedPath original 
         cursorX = 5+cp-shift
       end
       call paint frame,height-1,left(prefix || promptText,width-1),3
-      status = " " || keyhint(profileData,ext,"F1","Help") || "  " || keyhint(profileData,ext,"F2","Split/Join") || "  " || keyhint(profileData,ext,"F3","Quit") || "  " || keyhint(profileData,ext,"F4","Save") || "  Esc Command"
-      status = displaytext(setting(profileData,ext,legend,status))
+      if resize | legendChanged then do
+        legendChanged = 0
+        keyLine = ""
+        if legend <> "AUTO" then keyLine = setting(profileData,ext,legend,"")
+        if keyLine = "" then keyLine = functionlegend(profileData,ext,width-1,legend="S-PFLINE")
+        keyLine = displaytext(keyLine)
+      end
+      status = keyLine
       /* Fit the 80-column X2 legend without writing the last cell. */
       if length(status) >= width then do
         gap = pos("   ",status)
@@ -340,6 +348,11 @@ main: procedure = .int expose ring total current serial path savedPath original 
       addition = ""
     end
     else if editing then do
+      if key <> "" then do
+        recall = lower(space(mappedkey(profileData,ext,key)))
+        if recall = "retrieve" | recall = "retrieve -" then key = "Up"
+        if recall = "retrieve +" then key = "Down"
+      end
       if key = "Ctrl-j" then key = "Enter"
       if key = "Enter" & strip(cmd) = "" then caret = starts[top]
       request = commandkey(key,addition)
@@ -361,6 +374,22 @@ main: procedure = .int expose ring total current serial path savedPath original 
     end
     op = lower(word(request,1))
     param = strip(substr(request,length(op)+1))
+    if op = "retrieve" then do
+      if param <> "" & param <> "-" & param <> "+" then notice = "Use RETRIEVE or RETRIEVE +"
+      else if historySize = 0 then notice = "Command history empty"
+      else do
+        editing = 1
+        direction = "Up"
+        if param = "+" then direction = "Down"
+        ignored = commandkey(direction,"")
+      end
+      iterate
+    end
+    if op = "keys" then do
+      call showkeys handle,profileData,ext
+      oldwidth = 0
+      iterate
+    end
     if left(request,1) = "/" then do
       op = "l"
       param = request
@@ -427,6 +456,14 @@ main: procedure = .int expose ring total current serial path savedPath original 
       replyLines = ""
     end
     select
+      when flowcommand(op) then do
+        if mask <> "" then notice = "Leave the preview before editing lines"
+        else do
+          flowed = nxnative..textflow(request,buffer,caret)
+          if left(flowed,1) = "T" then buffer = substr(flowed,2)
+          else notice = substr(flowed,2)
+        end
+      end
       when replyLines <> "" then do
         action = left(replyLines,1)
         payload = substr(replyLines,2)
@@ -453,7 +490,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
           refreshPreview = 1
         end
       end
-      when mask <> "" & wordpos(op,"next n next_file prev p previous previous_file q quit close q! file save s help cmdtext macro undo redo") = 0 then do
+      when mask <> "" & wordpos(op,"next n next_file prev p previous previous_file q quit close q! file save s help pfline key cmdtext macro undo redo") = 0 then do
         select
           when mask = "HEX" & key = "Left" then hexcol = max(1,hexcol-1)
           when mask = "HEX" & key = "Right" then hexcol = hexcol+1
@@ -502,6 +539,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
           section = "*"
           notice = defineoption(profileData,section,entry)
           if notice = "" then do
+            legendChanged = 1
             notice = "Setting updated"
             if op = "set" then do
               profileChanged = 1
@@ -512,12 +550,14 @@ main: procedure = .int expose ring total current serial path savedPath original 
       end
       when op = "nop" then nop
       when op = "pfline" then do
+        legendChanged = 1
         select
           when param = "" | lower(param) = "normal" then legend = "PFLINE"
+          when lower(param) = "auto" then legend = "AUTO"
           when lower(param) = "alt" then legend = "A-PFLINE"
           when lower(param) = "ctrl" then legend = "C-PFLINE"
           when lower(param) = "shift" then legend = "S-PFLINE"
-          otherwise notice = "Use pfline normal, alt, ctrl or shift"
+          otherwise notice = "Use pfline auto, normal, alt, ctrl or shift"
         end
       end
       when op = "openfile" then do

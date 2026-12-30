@@ -463,6 +463,20 @@ private final class EditorScroller: NSScroller {
     }
 }
 
+final class EditorWindow: NSWindow {
+    weak var editor: Editor?
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown,
+           event.modifierFlags.intersection([.command,.control,.option]).isEmpty,
+           let code = event.charactersIgnoringModifiers?.unicodeScalars.first?.value,
+           (0xf704...0xf71b).contains(code),
+           editor?.functionKey(Int(code-0xf704)+1, shifted:event.modifierFlags.contains(.shift)) == true {
+            return
+        }
+        super.sendEvent(event)
+    }
+}
+
 @objc(Editor) class Editor: NSDocument, NSTextViewDelegate, NSTextFieldDelegate {
     let view = EditorTextView()
     let filtered = PreviewTextView()
@@ -470,6 +484,9 @@ private final class EditorScroller: NSScroller {
     var visibility = ""
     let command = NSTextField()
     let status = NSTextField(labelWithString: "")
+    let pfline = NSTextField(labelWithString:"")
+    var bindings = [Int:String]()
+    var shiftLegend = false
     var history = [String]()
     var index = 0
 
@@ -633,11 +650,16 @@ private final class EditorScroller: NSScroller {
         alert.informativeText = """
         Press Esc for the command line. Return runs a command. ↑ and ↓ recall commands.
 
+        keys        Show function keys
+        key F12 = retrieve     Recall older commands
+        key F11 = retrieve +   Recall newer commands
         e path     Open a file
         s / q        Save / close
         n / p        Next / previous file
         f text       Find text
         g 42         Go to line 42
+        splitj        Split and rejoin in place
+        ts / tf72    Split text / reflow to column 72
         upper      Uppercase selection or line
         link path.e     Load E commands
         macro path.rexx     Run a trusted cREXX filter
@@ -647,8 +669,9 @@ private final class EditorScroller: NSScroller {
     }
 
     override func makeWindowControllers() {
-        let w = NSWindow(contentRect: NSMakeRect(0,0,850,590),
+        let w = EditorWindow(contentRect: NSMakeRect(0,0,850,590),
                          styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
+        w.editor = self
         w.appearance = NSApp.appearance
         addWindowController(NSWindowController(window: w))
         let scroll = NSScrollView()
@@ -681,7 +704,10 @@ private final class EditorScroller: NSScroller {
         buildControls()
         view.usesFindBar = true
         scroll.borderType = .bezelBorder
-        let stack = NSStackView(views: [menuRow, tools, scroll, command, status])
+        pfline.isHidden = true
+        pfline.lineBreakMode = .byTruncatingTail
+        pfline.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
+        let stack = NSStackView(views: [menuRow, tools, scroll, command, status, pfline])
         stack.spacing = 5
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -690,7 +716,7 @@ private final class EditorScroller: NSScroller {
         stack.setHuggingPriority(.init(1), for: .vertical)
         scroll.setContentHuggingPriority(.init(1), for: .vertical)
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
-        for item in [scroll,command,status] {
+        for item in [scroll,command,status,pfline] {
             item.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -16).isActive = true
         }
         let content = w.contentView!
@@ -783,8 +809,10 @@ private final class EditorScroller: NSScroller {
             view.window?.makeFirstResponder(visibility.isEmpty ? view : filtered)
             command.stringValue = ""
             if !request.isEmpty {
-                history.append(request)
-                index = history.count
+                if request.split(separator:" ").first?.lowercased() != "retrieve" {
+                    history.append(request)
+                    index = history.count
+                }
                 do { try execute(request) } catch { presentError(error) }
             }
         default: return false
@@ -942,9 +970,87 @@ private final class EditorScroller: NSScroller {
         return true
     }
 
+    func functionKey(_ base: Int, shifted: Bool = false) -> Bool {
+        let number = shifted && base <= 12 ? base+12 : base
+        guard let action = bindings[number], view.isEditable else { return false }
+        if command.currentEditor() != nil && action.split(separator:" ").first?.lowercased() != "retrieve" {
+            return false
+        }
+        performCommand(action)
+        return true
+    }
+
+    func keyCommand(_ op: String, _ arg: String) throws {
+        if op == "retrieve" {
+            guard ["", "-", "+"].contains(arg) else { throw Failure("Use RETRIEVE or RETRIEVE +") }
+            index = min(history.count,max(0,index + (arg == "+" ? 1 : -1)))
+            command.selectText(nil)
+            let value = index == history.count ? "" : history[index]
+            command.stringValue = value
+            command.currentEditor()?.selectedRange = NSRange(location:value.utf16.count,length:0)
+            return
+        }
+        if op == "keys" {
+            let alert = NSAlert()
+            alert.messageText = "Function keys"
+            let scroll = NSScrollView(frame:NSRect(x:0,y:0,width:440,height:240))
+            let list = NSTextView(frame:scroll.bounds)
+            list.isEditable = false
+            list.font = .monospacedSystemFont(ofSize:13,weight:.regular)
+            list.string = (1...24).map { n in
+                let label = n > 12 ? "F\(n) (Shift-F\(n-12))" : "F\(n)"
+                return label + "\t" + (bindings[n] ?? "Unassigned")
+            }.joined(separator:"\n")
+            scroll.hasVerticalScroller = true
+            scroll.documentView = list
+            alert.accessoryView = scroll
+            alert.runModal()
+            return
+        }
+        if op == "key" {
+            let fields = arg.split(separator:"=",maxSplits:1,omittingEmptySubsequences:false)
+                .map { $0.trimmingCharacters(in:.whitespaces) }
+            let input = fields[0].uppercased()
+            let prefix = input.hasPrefix("SHIFT-") ? 6 : input.hasPrefix("S-") ? 2 : 0
+            let key = String(input.dropFirst(prefix))
+            guard let base = Int(key.dropFirst()), (1...(prefix == 0 ? 24 : 12)).contains(base),
+                  key == "F\(base)", fields.last != "" else {
+                throw Failure("Use KEY F1 through KEY F24, optionally followed by = command")
+            }
+            let n = prefix == 0 ? base : base+12
+            let name = "F\(n)"
+            if fields.count == 2 { bindings[n] = fields[1].lowercased() == "nop" ? nil : fields[1] }
+            status.stringValue = name + "    " + (bindings[n] ?? "Unassigned")
+        } else if ["","auto","normal","shift"].contains(arg.lowercased()) {
+            shiftLegend = arg.lowercased() == "shift"
+        } else { throw Failure("Use PFLINE AUTO or PFLINE SHIFT") }
+        let visible = bindings.keys.sorted().filter { !shiftLegend || $0 > 12 }
+        pfline.stringValue = visible.map { "F\($0) " + bindings[$0]! }.joined(separator:"    ")
+        if shiftLegend && visible.isEmpty { pfline.stringValue = "Shift-F1 through Shift-F12 unassigned" }
+        pfline.isHidden = pfline.stringValue.isEmpty
+    }
+
     func execute(_ request: String) throws {
         let tokens = request.split(separator:" ",maxSplits:1)
         let op = tokens.first?.lowercased() ?? ""
+        if Paragraph.handles(op) {
+            guard view.isEditable else { throw Failure("Document is read-only") }
+            let original = view.string
+            let (value,point) = try Paragraph.apply(request,original,view.selectedRange().location,visibility)
+            if !original.utf8.elementsEqual(value.utf8) {
+                view.breakUndoCoalescing()
+                view.insertText(value,replacementRange:NSRange(location:0,length:original.utf16.count))
+                view.breakUndoCoalescing()
+                view.undoManager?.setActionName(op == "splitj" ? "Split/Join" : op.hasPrefix("ts") ? "Text Split" : "Text Flow")
+            }
+            view.setSelectedRange(NSRange(location:point,length:0))
+            view.scrollRangeToVisible(view.selectedRange())
+            return
+        }
+        if ["retrieve","keys","key","pfline"].contains(op) {
+            try keyCommand(op,tokens.count > 1 ? tokens[1].trimmingCharacters(in:.whitespaces) : "")
+            return
+        }
         if ["hex","all","x","exclude","show","reset","f","find","del","delete","mark","c","change"].contains(op),
            try filterLines(request) { return }
         if let name = tokens.first, let body = Self.linked[name.lowercased()] {
@@ -1457,6 +1563,34 @@ if CommandLine.arguments.contains("--smoke") {
     precondition(doc.visibility.isEmpty)
     doc.view.undoManager?.undo()
     precondition(doc.view.string == "ABC\nxyz")
+    try doc.execute("KEY F12 = retrieve")
+    try doc.execute("KEY F11 = retrieve +")
+    doc.history = ["g 1","g 2"]
+    doc.index = 2
+    for (number,expected) in [(12,"g 2"),(12,"g 1"),(11,"g 2")] {
+        precondition(doc.functionKey(number) && doc.command.stringValue == expected)
+    }
+    precondition(doc.pfline.stringValue.contains("F12 retrieve"))
+    try doc.execute("KEY SHIFT-F1 = retrieve")
+    try doc.execute("KEY S-F12 = retrieve +")
+    try doc.execute("PFLINE SHIFT")
+    precondition(doc.pfline.stringValue == "F13 retrieve    F24 retrieve +")
+    precondition(doc.functionKey(1,shifted:true) && doc.command.stringValue == "g 1")
+    precondition(doc.functionKey(24) && doc.command.stringValue == "g 2")
+    doc.view.string = "one two\nthree\n\nfour"
+    doc.view.setSelectedRange(NSRange(location:3,length:0))
+    try doc.execute("SPLITJ")
+    precondition(doc.view.string == "one\n two\nthree\n\nfour" && doc.view.selectedRange().location == 3)
+    try doc.execute("SPLITJ")
+    precondition(doc.view.string == "one two\nthree\n\nfour" && doc.view.selectedRange().location == 3)
+    try doc.execute("TS0")
+    precondition(doc.view.string == "one\ntwo\nthree\n\nfour" && doc.view.selectedRange().location == 4)
+    // AppKit groups undo operations by event. Simulate separate command entries.
+    RunLoop.current.run(until: Date(timeIntervalSinceNow:0.05))
+    try doc.execute("TF12")
+    precondition(doc.view.string == "one\ntwo three\n\nfour")
+    doc.view.undoManager?.undo()
+    precondition(doc.view.string == "one\ntwo\nthree\n\nfour")
     print("Document smoke test passed")
     exit(0)
 }

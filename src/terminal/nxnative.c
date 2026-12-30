@@ -103,11 +103,28 @@ PROCEDURE(set_palette) {
     RESETSIGNAL
 }
 
+/* crxcurses returns [SPECIAL-hex] for F keys above F12. The numeric
+   constants differ between ncurses and PDCurses. */
+PROCEDURE(shifted_key) {
+    long code = strtol(GETSTRING(ARG0), NULL, 16);
+    int number = 0;
+    for (int i = 13; i <= 24; ++i)
+        if (code == KEY_F(i)) number = i;
+    SETINT(RETURN,number);
+    RESETSIGNAL
+}
+
 PROCEDURE(setup) {
     /* Preserve LF (Ctrl-J) separately from CR through crxcurses. */
     nonl();
 #ifndef _WIN32
     define_key("\n",KEY_FIND);
+    static const char *shifted[] = {
+        "\033[1;2P","\033[1;2Q","\033[1;2R","\033[1;2S",
+        "\033[15;2~","\033[17;2~","\033[18;2~","\033[19;2~",
+        "\033[20;2~","\033[21;2~","\033[23;2~","\033[24;2~"
+    };
+    for (int i = 0; i < 12; ++i) define_key(shifted[i],KEY_F(i+13));
     /* xterm modifiers, CSI-u and modifyOtherKeys. crxcurses exposes
        these ncurses key names even on systems without extended F keys. */
     define_key("\033[21;3~",KEY_PREVIOUS);
@@ -141,6 +158,13 @@ PROCEDURE(scan_text) {
     RESETSIGNAL
 }
 
+PROCEDURE(flow_text) {
+    int point = GETINT(ARG2)-1;
+    const char *reply = text_flow(GETSTRING(ARG0),GETSTRING(ARG1),&point,0);
+    SETINT(ARG2,point+1);
+    SETSTRING(RETURN,(char *)reply);
+    RESETSIGNAL
+}
 PROCEDURE(filter_lines) {
     const char *reply = line_filter(GETSTRING(ARG0),GETSTRING(ARG1),GETSTRING(ARG2),GETINT(ARG(3)),GETINT(ARG(4)));
     SETSTRING(RETURN,(char *)reply);
@@ -295,6 +319,7 @@ PROCEDURE(set_style) {
 
 #include "nxsession.h"
 LOADFUNCS
+ADDPROC(flow_text,"nxnative.textflow","b",".string","request=.string,text=.string,expose point=.int");
 ADDPROC(filter_lines,"nxnative.linefilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");
 ADDPROC(macro_lines,"nxnative.macrofilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");
 ADDPROC(overwrite_hex,"nxnative.hexdigit","b",".string","text=.string,row=.int,col=.int,digit=.string");
@@ -306,6 +331,7 @@ ADDPROC(run_filter,"nxnative.filter","b",".string","path=.string,data=.string");
 ADDPROC(start_macro,"nxnative.start","b",".string","name=.string,params=.string");
 ADDPROC(assign_macro,"nxnative.assign","b",".void","name=.string,value=.string");
 ADDPROC(reply_macro,"nxnative.reply","b",".string","status=.int");
+ADDPROC(shifted_key,"nxnative.shiftedkey","b",".int","code=.string");
 ADDPROC(setup,"nxnative.setup","b",".void","");
 ADDPROC(scan_text,"nxnative.scan","b",".int","root=.string,name=.string,text=.string,reload=.int");
 ADDPROC(line_index,"nxnative.lines","b",".int","text=.string,expose offsets=.int[]");

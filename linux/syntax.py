@@ -31,6 +31,8 @@ def load():
     lib.keywords_scan.restype = c.POINTER(Span)
     lib.line_filter.argtypes = [c.c_char_p]*3 + [c.c_int]*2
     lib.line_filter.restype = c.c_char_p
+    lib.text_flow.argtypes = [c.c_char_p, c.c_char_p, c.POINTER(c.c_int), c.c_int]
+    lib.text_flow.restype = c.c_char_p
     lib.hex_edit.argtypes = [c.c_char_p, c.c_int, c.c_int, c.c_int]
     lib.hex_edit.restype = c.c_char_p
     lib.line_preview.argtypes = [c.c_char_p]*2
@@ -42,6 +44,16 @@ try:
     library = load()
 except OSError:
     library = None
+
+
+def paragraph_edit(request, text, offset):
+    if not library:
+        raise ValueError("Build nepm_syntax for TS and TF")
+    point = c.c_int(offset)
+    reply = library.text_flow(request.encode(), text.encode(), c.byref(point), 0)
+    if not reply.startswith(b"T"):
+        raise ValueError(reply[1:].decode())
+    return reply[1:].decode(), point.value
 
 
 class Scanner:

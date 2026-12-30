@@ -4,7 +4,7 @@ config_dir = tempfile.TemporaryDirectory()
 os.environ["XDG_CONFIG_HOME"] = config_dir.name
 from tempfile import TemporaryDirectory
 from pathlib import Path
-from nepm import Editor, Gtk
+from nepm import Editor, Gtk, Gdk
 
 app = Gtk.Application(application_id="org.nepm.Test")
 app.register(None)
@@ -12,7 +12,38 @@ with TemporaryDirectory() as directory:
     path = Path(directory) / "two words.txt"
     path.write_bytes("one\r\nCafé two\r\n".encode())
     window = Editor(app, path)
+    for request in ("key F12 = retrieve", "key F11 = retrieve +", "key F5", "key F6"):
+        window.command.set_text(request)
+        window.execute(window.command)
+    assert "F12 retrieve" in window.pfline.get_text()
+    for key, expected in [(Gdk.KEY_F12, "key F6"), (Gdk.KEY_F12, "key F5"), (Gdk.KEY_F11, "key F6")]:
+        assert window.key(None, key, 0, 0)
+        assert window.command.get_text() == expected
+    window.key_command("key", "shift-f1 = retrieve")
+    window.key_command("key", "S-F12 = retrieve +")
+    window.key_command("pfline", "shift")
+    assert window.pfline.get_text() == "F13 retrieve    F24 retrieve +"
+    assert window.key(None, Gdk.KEY_F1, 0, Gdk.ModifierType.SHIFT_MASK)
+    assert window.command.get_text() == "key F5"
+    assert window.key(None, Gdk.KEY_F24, 0, 0)
+    assert window.command.get_text() == "key F6"
     buf = window.buffer
+    buf.place_cursor(buf.get_iter_at_offset(2))
+    for expected in ("on\r\ne\r\nCafé two\r\n", "one\r\nCafé two\r\n"):
+        window.command.set_text("splitj")
+        window.execute(window.command)
+        assert buf.get_text(*buf.get_bounds(), True) == expected
+        assert buf.get_iter_at_mark(buf.get_insert()).get_offset() == 2
+    buf.place_cursor(buf.get_iter_at_offset(3))
+    window.command.set_text("TS0")
+    window.execute(window.command)
+    assert buf.get_text(*buf.get_bounds(), True) == "one\r\n\r\nCafé two\r\n"
+    buf.undo()
+    buf.place_cursor(buf.get_start_iter())
+    window.command.set_text("TF")
+    window.execute(window.command)
+    assert buf.get_text(*buf.get_bounds(), True) == "one Café two\r\n"
+    buf.undo()
     buf.place_cursor(buf.get_start_iter())
     window.command.set_text("hex on")
     window.execute(window.command)
