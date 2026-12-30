@@ -542,6 +542,8 @@ The [X2 manual](http://www.tangbu.com/#/docs)
 is the historical reference for compatibility work. The keys and commands
 below describe the current nx2 implementation.
 
+![nx2 editing nepm.rexx with syntax highlighting, line numbers and two files in the ring](docs/screenshots/nx2.png)
+
 Run `./nx2 nepm.rexx macros/upper.rexx` from Terminal. The optional file
 arguments open in a ring. For a blank document use `./nx2`.
 The launcher checks the build before starting `build/nx2`. Paths can
@@ -554,6 +556,8 @@ Use 1–5 to jump to a topic, PgUp/PgDn to turn pages, Home for the index
 and Esc to return to the file. Narrow terminals stack the panels. Scroll
 with Up and Down. The command `help 4` opens the marking page directly.
 Run `./nx2 --help` to print all five pages.
+
+![nx2 F1 help showing the contents and first steps side by side](docs/screenshots/nx2-help.png)
 
 | Key | Action |
 | --- | --- |
@@ -661,6 +665,8 @@ Load the included [EOS2 sample](eos2.pro) from the project directory.
 
 You can also enter `profile eos2.pro` after pressing Esc. Use
 `profile reset` for the standard nx2 layout. Loading the sample only affects the current nx2 session.
+
+![nx2 editing longest.x with the EOS2 profile, amber command line and remapped function keys](docs/screenshots/nx2-eos2.png)
 
 | EOS2 key | Action |
 | --- | --- |
