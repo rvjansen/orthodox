@@ -31,7 +31,7 @@ def run(editor, kind, spec):
                 spec = str(path)
             else:
                 kind = "x"
-    request = dict(kind=kind, spec=spec, filename=str(editor.path or ""), text=text,
+    request = dict(visibility=editor.visibility.decode(), kind=kind, spec=spec, filename=str(editor.path or ""), text=text,
                    offset=units(text[:start.get_offset()]),
                    length=units(text[start.get_offset():end.get_offset()]), menus=menus,
                    module=linked.get(spec.partition(" ")[0].lower()) if kind == "linked" else None)
@@ -86,7 +86,7 @@ def run(editor, kind, spec):
 def finish(editor, original, reply):
     global menus
     editor.busy = False
-    editor.view.set_editable(True)
+    editor.view.set_editable(not editor.visibility)
     buf = editor.buffer
     if "error" in reply:
         editor.status.set_text(reply["error"])
@@ -101,6 +101,7 @@ def finish(editor, original, reply):
         for window in editor.get_application().get_windows():
             window.render_menus()
     if "text" in reply:
+        editor.clear_filter()
         value = reply["text"]
         if value != original:
             buf.begin_user_action()
@@ -111,4 +112,6 @@ def finish(editor, original, reply):
             offset = len(value.encode("utf-16-le")[:2*reply["offset"]].decode("utf-16-le"))
             buf.place_cursor(buf.get_iter_at_offset(offset))
             editor.view.scroll_mark_onscreen(buf.get_insert())
-    editor.status.set_text(reply["message"])
+        editor.show_filter(reply.get("visibility", "").encode())
+    if reply["message"] or not editor.visibility:
+        editor.status.set_text(reply["message"])

@@ -79,12 +79,21 @@ wordchar: procedure = .int
   arg ch = .string
   return pos(ch,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") > 0 & length(ch) > 0
 
+/* The original unfiltered X2 form starts at the exact cursor column.
+   Filtered and ISPF forms use the shared record-based implementation. */
+recordchange: procedure = .int
+  arg spec = .string, visibility = .string
+  if visibility <> "" then return 1
+  if left(spec,1) = "'" | left(spec,1) = '"' then return 1
+  return wordpos(upper(word(spec,max(1,words(spec)))),"ALL NX") > 0
+
 locate: procedure = .string
   arg spec = .string, change = .int, expose text = .string, expose point = .int, wrap = .int
   if length(spec) < 2 then return "Use l /text/ or c /old/new/*"
   delim = left(spec,1)
   tail = substr(spec,2)
-  stop = pos(delim,tail)
+  stop = lastpos(delim,tail)
+  if change then stop = pos(delim,tail)
   if stop = 0 then do
     if change then return "Missing replacement"
     tail = tail || delim

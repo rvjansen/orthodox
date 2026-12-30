@@ -33,6 +33,7 @@ struct XEdit {
     let offset: Int
     let message: String
     let menuOperations: [[String]]?
+    var visibility = ""
 }
 
 struct Request: Decodable {
@@ -40,9 +41,11 @@ struct Request: Decodable {
     let offset: Int, length: Int
     let menus: MenuState?
     let module: String?
+    let visibility: String?
 }
 
 struct Reply: Encodable {
+    var visibility: String?
     var text: String?
     var offset: Int?
     var message = ""
@@ -114,17 +117,19 @@ func execute(_ r: Request) throws -> Reply {
         guard let body = module.commands[name] else { throw Failure("Unknown E command") }
         let argument = r.kind == "linked" && parts.count > 1 ? String(parts[1]) : ""
         let buffer = try EBuffer(r.text,offset:r.offset,argument:argument,filename:r.filename)
+        buffer.filter.mask = r.visibility ?? ""
         try buffer.run(body)
-        edit = XEdit(text:buffer.text,offset:buffer.cursor,message:buffer.message,menuOperations:buffer.menuOperations)
+        edit = XEdit(text:buffer.text,offset:buffer.cursor,message:buffer.message,menuOperations:buffer.menuOperations,visibility:buffer.filter.mask)
     case "rexx":
         if range.length == 0 { range = text.lineRange(for:range) }
         let value = try filter(r.spec,text.substring(with:range))
         edit = XEdit(text:text.replacingCharacters(in:range,with:value),offset:range.location+value.utf16.count,message:"",menuOperations:nil)
     case "x":
-        edit = try xMacro(r.spec,text:r.text,range:range,filename:r.filename)
+        edit = try xMacro(r.spec,text:r.text,range:range,filename:r.filename,visibility:r.visibility ?? "")
     default: throw Failure("Unknown macro type")
     }
     var reply = Reply(text:edit.text,offset:edit.offset,message:edit.message)
+    reply.visibility = edit.visibility
     if let operations = edit.menuOperations, !operations.isEmpty {
         var menus = r.menus ?? MenuState()
         try menus.update(operations)

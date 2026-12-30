@@ -13,9 +13,7 @@ if [ -z "${CRXCURSES_SOURCE_DIR:-}" ]; then
         exit 1
     fi
 fi
-bin=$(dirname "$(command -v rxc)")
-build=${CREXX_BUILD_DIR:-$(cd "$bin/.." && pwd)}
-source=${CREXX_SOURCE_DIR:-$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$build/CMakeCache.txt")}
+. "$(dirname "$0")/crexx-paths.sh"
 if [ ! -f "$source/rxpa/crexxpa.h" ] || [ ! -f "$build/generated/crexx_version.h" ]; then
     echo "Set CREXX_SOURCE_DIR and CREXX_BUILD_DIR to the matching cREXX trees." >&2
     exit 1

@@ -13,6 +13,19 @@ with TemporaryDirectory() as directory:
     path.write_bytes("one\r\nCafé two\r\n".encode())
     window = Editor(app, path)
     buf = window.buffer
+    for request in ("X ALL", "F 'two' ALL", "change 'o' 'O' all nx"):
+        window.command.set_text(request)
+        window.execute(window.command)
+    assert window.visibility == b"-+" and buf.get_text(*buf.get_bounds(), True) == "one\r\nCafé twO\r\n"
+    window.command.set_text("reset")
+    window.execute(window.command)
+    buf.undo()
+    for request in ("X ALL", "F 'two' ALL", "DEL ALL NX"):
+        window.command.set_text(request)
+        window.execute(window.command)
+    assert buf.get_text(*buf.get_bounds(), True) == "one\r\n", window.status.get_text()
+    buf.undo()
+    assert buf.get_text(*buf.get_bounds(), True) == "one\r\nCafé two\r\n"
     window.dispatch("line", "2")
     window.dispatch("find", "CAFÉ")
     assert buf.get_text(*buf.get_selection_bounds(), True) == "Café"
@@ -74,6 +87,17 @@ if (ROOT / "build/nepm-helper").exists():
     editor.execute(editor.command)
     wait_macro()
     assert editor.buffer.get_text(*editor.buffer.get_bounds(), True) == "a\nb\nb", editor.status.get_text()
+    editor.buffer.undo()
+    assert editor.buffer.get_text(*editor.buffer.get_bounds(), True) == "a\nb"
+    editor.dispatch("link", str(ROOT / "macros/filter.e"))
+    wait_macro()
+    for request in ("showmatches b", "keeponlyvisible"):
+        editor.command.set_text(request)
+        editor.execute(editor.command)
+        wait_macro()
+        if request.startswith("show"):
+            assert editor.visibility == b"-+", editor.status.get_text()
+    assert not editor.visibility and editor.buffer.get_text(*editor.buffer.get_bounds(), True) == "b"
     editor.buffer.undo()
     assert editor.buffer.get_text(*editor.buffer.get_bounds(), True) == "a\nb"
     editor.dispatch("macro", str(ROOT / "macros/tools.e"))

@@ -94,6 +94,8 @@ sealed partial class Editor : Window
             grid.RowDefinitions.Add(new RowDefinition { Height = child == text ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
             grid.Children.Add(child);
         }
+        Grid.SetRow(preview, Grid.GetRow(text));
+        grid.Children.Add(preview);
         Content = grid;
         UpdateTitle();
         lastText = Plain();
@@ -105,6 +107,7 @@ sealed partial class Editor : Window
             if (closing) return;
             string value = Plain();
             if (value == lastText) return;
+            if (value != filterSource) ClearFilter();
             lastText = value;
             dirty = true;
             UpdateTitle();
@@ -198,6 +201,10 @@ sealed partial class Editor : Window
         command.Text = "";
         text.Focus(FocusState.Programmatic);
         var tokens = request.Split(' ', 2);
+        if (tokens[0].ToLowerInvariant() is "all" or "x" or "exclude" or "show" or "reset" or "f" or "find" or "del" or "delete" or "mark" or "c" or "change")
+        {
+            if (FilterLines(request)) return;
+        }
         if (linked.ContainsKey(tokens[0])) { await Macro("linked", request); return; }
         if (tokens[0].Equals("menu", StringComparison.OrdinalIgnoreCase))
         {
@@ -229,6 +236,7 @@ sealed partial class Editor : Window
     async Task Dispatch(string reply)
     {
         var parts = reply.Split(' ', 2);
+        if (parts[0] != "macro" || reply == "macro upper") ClearFilter();
         string arg = parts.Length == 2 ? parts[1] : "";
         string source = Plain();
         var selection = text.TextDocument.Selection;
@@ -268,10 +276,7 @@ sealed partial class Editor : Window
                 windows[(windows.IndexOf(this) + windows.Count + step) % windows.Count].Activate();
                 break;
             case "find" when arg.Length > 0:
-                int hit = source.IndexOf(arg, pos + length, StringComparison.OrdinalIgnoreCase);
-                if (hit < 0) hit = source.IndexOf(arg, StringComparison.OrdinalIgnoreCase);
-                if (hit < 0) throw new ArgumentException("Text not found");
-                Select(hit, arg.Length);
+                FindLiteral(source, arg, pos + length);
                 break;
             case "line":
                 if (!int.TryParse(arg, out int line) || line < 1) throw new ArgumentException("Enter a line number");

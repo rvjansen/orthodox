@@ -75,10 +75,10 @@ launching a replacement.
 Choose **nepm → About nepm** to see when that executable was compiled
 in UTC. The timestamp stays with the running instance across rebuilds.
 
-To use nx2 from any directory, add the build directory to your shell PATH.
+From the repository root, add the build directory to your shell PATH to use nx2 from any directory.
 
 ```sh
-export PATH="$HOME/apps/nepm/build:$PATH"
+export PATH="$PWD/build:$PATH"
 ```
 
 Both editors locate the shared resources automatically. Set `NEPMHOME` to
@@ -134,7 +134,8 @@ make nepm-helper
 ```
 
 For editing and commands without external macros, replace `make nepm-helper`
-with `make build/nepm.rxbin`. To enable the optional parser add
+with `make build/nepm.rxbin`. CMake detects a sibling
+`DSL-Syntax-Highlighter` checkout. To specify another checkout, add
 `-DDSLSH=/path/to/DSL-Syntax-Highlighter` to the configure command.
 With `xvfb` and `xauth` installed, run
 `xvfb-run -a /usr/bin/python3 linux/smoke.py`. With cREXX and the
@@ -151,7 +152,7 @@ Developer PowerShell in the repository, adjust the source path and run
 $env:NX2_TOOLS = Split-Path (Get-Command rxvm.exe).Source
 cmake -S gui -B build/syntax -A x64 "-DCMAKE_INSTALL_PREFIX=$PWD/build" -DCREXX_SOURCE_DIR=C:/apps/crexx
 cmake --build build/syntax --config Release --target install
-swiftc -DNEPM_HELPER gui/main.swift XHost.swift EPM.swift -o build/nepm-helper.exe
+swiftc -DNEPM_HELPER -import-objc-header keywords.h gui/main.swift XHost.swift EPM.swift build/syntax/Release/nepm_syntax.lib -o build/nepm-helper.exe
 Copy-Item nepm.rexx,xhost.rexx build
 Push-Location build
 rxc nepm.rexx
@@ -264,12 +265,31 @@ black on yellow. Indices use the EPM palette, with -1 for the default.
 
 ### Building with DSL Syntax Highlighter
 
-Ninja and Make detect `~/apps/DSL-Syntax-Highlighter` and use CMake to build
-only its editor library under `build/`. Override the checkout path
-with `DSLSH=/path/to/DSL-Syntax-Highlighter ninja`. The parser is the
-local `rxc --syntaxhighlight` executable selected at build time. The profile
-does not run arbitrary shell commands. Use `DSLSH= ninja` for a build
-without the library.
+On macOS and Linux, highlighting needs both the DSLSH editor library
+and a compiler that supports `--syntaxhighlight`. If your regular `rxc`
+lacks this option, build the separate parser from a matching cREXX source
+tree that provides the `rxc-legacy` target.
+
+```sh
+make dslsh
+ninja nx2
+ninja nepm  # macOS only
+```
+
+Set `CREXX_SOURCE_DIR` if the cREXX build directory cannot identify its
+source tree. The setup reuses an existing DSLSH checkout or downloads a
+pinned revision into `build/DSL-Syntax-Highlighter`. It builds the parser
+under `build/parser` and disables compiler exits only for that service.
+Normal compilation and macros continue using the tools on PATH.
+
+Make and Ninja first look for `DSL-Syntax-Highlighter` beside the
+`orthodox` repository, regardless of the launch directory. They then try
+`build/DSL-Syntax-Highlighter`. The cREXX build location comes from the
+resolved path of `rxc` on PATH. The parser search checks the local parser,
+then a parser-enabled `rxc-legacy` beside that `rxc`, then `rxc` itself.
+Set `DSLSH` and
+`NEPM_RXC` in the environment to override the checkout and parser paths.
+Use `DSLSH= ninja nx2` for a build without the library.
 
 The status shows **DSLSH…** while parsing and **DSLSH** when ready. Each
 document uses a background parser process. The editors coalesce rapid edits
@@ -299,6 +319,7 @@ Try these on a scratch file. The copies in `xmacros/` work without the archive.
 | --- | --- |
 | `underl 0` | Underline a heading with equals signs |
 | `longest` | Move to the first longest line and report its length |
+| [`xkeep error`](xmacros/xkeep.x) | Keep lines containing error. Leave the text intact if none match |
 | `noblanks` | Remove empty and spaces-only lines |
 | `today` | Insert MM/DD/YY and keep the cursor at the start of the date |
 | `date iso` | Insert YYYY-MM-DD. Also accepts REXX date codes, short (MM/DD/YYYY), long and full |
@@ -350,6 +371,42 @@ line marks. It returns a caret after execution. Popup keyboard interception (WIN
 OS/2 services, .CMD execution and full file-ring control are unsupported.
 Only run trusted macros. They run as your user, and discarding a failed
 buffer edit cannot reverse external side effects.
+
+### Line filters in macros
+
+X2 macros in both editors can issue `X ALL`, `F 'text' ALL`, `ALL /text/`,
+`EXCLUDE`, `SHOW`, `CHANGE`, `DEL ALL X`, `DEL ALL NX` and `RESET` through
+`ADDRESS X`. A macro can leave a filter open for review. In nx2 use
+`macro name` to invoke another macro while the filter is active. Macro
+cursor positions count physical lines, including excluded lines.
+
+This example changes every occurrence of old on lines containing TODO.
+Check the return code before editing or deleting. A successful filter
+returns 0, a search with no matches returns 1 and invalid filter options
+return -6. A failed search leaves the previous filter in place.
+
+```rexx
+address X
+'x all'
+if rc <> 0 then exit
+'f "TODO" all'
+if rc = 0 then 'change /old/new/*'
+'reset'
+```
+
+In nepm, E commands can use the same filter verbs directly or evaluate
+a string with `command`. Link [filter.e](macros/filter.e), run
+`showmatches TODO` to preview matches and `keeponlyvisible` to discard
+the other lines. `keepmatches TODO` combines both steps.
+
+```text
+defc update_todos
+   command 'all /TODO/'
+   if rc == 0 then
+      change 'old' 'new' all nx
+   endif
+   reset
+```
 
 ## cREXX filters
 
@@ -483,10 +540,9 @@ sudo apt install build-essential cmake ninja-build git libncurses-dev expect
 
 Build cREXX first. Use a matching Linux source and build tree with
 `rxc`, `rxas`, `rxvm`, `rxvme`, `libcrexxsaa.so`, the Classic host libraries
-and the rxfs plugin. For a build in `~/apps/crexx/build`, run
+and the rxfs plugin. With the cREXX bin directory on PATH, run
 
 ```sh
-export PATH="$HOME/apps/crexx/build/bin:$PATH"
 make nx2
 make test-nx2
 ./build/nx2 scratch.sim
@@ -575,7 +631,8 @@ line. Ctrl-S and Ctrl-Q remain convenience aliases. Use `save name` for
 Save As, or `save -LF` and `save -CRLF` to choose line endings. nx2 refuses
 to overwrite an existing Save As destination or externally changed contents.
 
-Try `/hello` to locate text, `/Hello/e` for exact case, Ctrl-F to repeat,
+Use `FILE` to save and close. `F` alone repeats a search and never writes a file.
+Try `/hello/` or `F hello` to locate text, `/Hello/e` for exact case, Ctrl-F to repeat,
 a bare line number to jump, or `c /old/new/*` to replace from the cursor.
 Locate and change ignore case by default.
 
@@ -592,6 +649,52 @@ For .x macros see the shared X2 interface above.
 Rectangle columns count characters, so tabs and wide glyphs may not align.
 Undo groups consecutive typing and stores up to 150 snapshots. This version
 targets modest UTF-8 files with LF or CRLF. Run `make test-nx2` for tests.
+
+### Filtering lines in nx2 and nepm
+
+Enter these commands one at a time to keep only errors and warnings.
+
+```text
+X ALL
+F 'error' ALL
+F "warning" ALL
+DEL ALL X
+```
+
+`X ALL` excludes every line. Each find shows additional matching lines.
+Check the results before deleting. `DEL ALL X` deletes excluded lines,
+while `DEL ALL NX` deletes visible lines. Both return to the full editor.
+Use **RESET** or bare **ALL** to reveal all lines. Saving a filtered
+document writes the full text. RESET keeps edits already made.
+
+To change only visible lines, run `ALL /TODO/` and check the matches,
+then enter `C /old/new/*` or `CHANGE 'old' 'new' ALL NX`. Both replace
+every visible occurrence and leave hidden lines untouched. The filter
+stays on the same records even when their text no longer matches.
+Omit `*` or `ALL` to replace one occurrence starting at the current row.
+Use `C /old/new/*e` for exact case. Use `ALL ~` before CHANGE to target
+the other lines. Direct typing in the preview is disabled.
+
+See [line filters in macros](#line-filters-in-macros) for X2 and E examples.
+
+Use the first and last matching delimiters around a literal. For example,
+`F 'O'Brien' ALL`, `F "say "hi"" ALL` and `ALL /src/lib/` need no escaping.
+Without an active filter, `F 'error' ALL` starts a filter and `F 'error'`
+finds one occurrence. Filters ignore ASCII case by default.
+
+| Command | Effect |
+| --- | --- |
+| `ALL /error/` | Show only matching lines |
+| `ALL /warn/+` or `ALL /debug/-` | Add or exclude matches |
+| `ALL ~` | Swap visible and excluded lines |
+| `ALL /TODO/es` | Match exact case and whole words |
+| `ALL /abc/f`, `ALL /abc/l`, `ALL /abc/m` | Match at the start, at the end, or within marked rows |
+| `EXCLUDE 3`, `EXCLUDE *`, `EXCLUDE LINE 7` | Hide three lines, through EOF, or physical line 7 |
+| `SHOW` | Reveal the group under the cursor |
+| `MARK COPY`, `MARK DELETE` | Copy or delete visible lines in a filtered selection |
+
+Each hidden group appears as one row with a count. In nx2 use `MARK LINE`
+and move to the other end of the range. In nepm select rows in the preview.
 
 ### nx2 profiles and keys
 

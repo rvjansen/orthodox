@@ -69,6 +69,7 @@ struct XEdit {
     let offset: Int
     let message: String
     let menuOperations: [[String]]?
+    var visibility = ""
 }
 
 
@@ -451,6 +452,9 @@ private final class EditorScroller: NSScroller {
 
 @objc(Editor) class Editor: NSDocument, NSTextViewDelegate, NSTextFieldDelegate {
     let view = EditorTextView()
+    let filtered = NSTextView()
+    let filterScroll = NSScrollView()
+    var visibility = ""
     let command = NSTextField()
     let status = NSTextField(labelWithString: "")
     var history = [String]()
@@ -678,6 +682,21 @@ private final class EditorScroller: NSScroller {
         }
         let content = w.contentView!
         content.addSubview(stack)
+        filtered.isEditable = false
+        filtered.delegate = self
+        filtered.isVerticallyResizable = true
+        filtered.autoresizingMask = [.width]
+        filterScroll.documentView = filtered
+        filterScroll.hasVerticalScroller = true
+        filterScroll.isHidden = true
+        filterScroll.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(filterScroll)
+        NSLayoutConstraint.activate([
+            filterScroll.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            filterScroll.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            filterScroll.topAnchor.constraint(equalTo: scroll.topAnchor),
+            filterScroll.bottomAnchor.constraint(equalTo: scroll.bottomAnchor)
+        ])
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
@@ -717,6 +736,10 @@ private final class EditorScroller: NSScroller {
         if syntax.state == 1 { pollSyntax() }
     }
     func position() {
+        if !visibility.isEmpty {
+            status.stringValue = "Filtered    RESET to edit"
+            return
+        }
         let s = view.string as NSString
         let offset = view.selectedRange().location
         let prefix = s.substring(to: offset)
@@ -724,7 +747,7 @@ private final class EditorScroller: NSScroller {
         let column = 1 + prefix.reversed().prefix { !$0.isNewline }.count
         status.stringValue = "Ln \(line)   Col \(column)     UTF-8     \(colours ? syntax.mode : "Text")"
     }
-    func textDidChange(_ notification: Notification) { highlight(); position() }
+    func textDidChange(_ notification: Notification) { clearFilter(); highlight(); position() }
     func textViewDidChangeSelection(_ notification: Notification) { position() }
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         guard selector == NSSelectorFromString("cancelOperation:") else { return false }
@@ -736,10 +759,10 @@ private final class EditorScroller: NSScroller {
         case "moveUp:", "moveDown:":
             index = min(history.count,max(0,index + (NSStringFromSelector(selector) == "moveUp:" ? -1 : 1)))
             textView.string = index == history.count ? "" : history[index]
-        case "cancelOperation:": view.window?.makeFirstResponder(view)
+        case "cancelOperation:": view.window?.makeFirstResponder(visibility.isEmpty ? view : filtered)
         case "insertNewline:":
             let request = textView.string.trimmingCharacters(in: .whitespaces)
-            view.window?.makeFirstResponder(view)
+            view.window?.makeFirstResponder(visibility.isEmpty ? view : filtered)
             command.stringValue = ""
             if !request.isEmpty {
                 history.append(request)
@@ -757,6 +780,7 @@ private final class EditorScroller: NSScroller {
         let original = view.string
         let buffer = try EBuffer(original, offset:view.selectedRange().location,
                                  argument:argument, filename:fileURL?.path ?? displayName)
+        buffer.filter.mask = visibility
         try buffer.run(body)
         try macroMenus.apply(buffer.menuOperations)
         let result = buffer.text
@@ -769,6 +793,7 @@ private final class EditorScroller: NSScroller {
         view.setSelectedRange(point)
         view.scrollRangeToVisible(point)
         position()
+        showFilter(buffer.filter.mask)
         if !buffer.message.isEmpty { status.stringValue = buffer.message }
     }
 
@@ -776,11 +801,12 @@ private final class EditorScroller: NSScroller {
         guard view.isEditable else { throw Failure("Macro already running") }
         let text = view.string
         let range = view.selectedRange()
+        let initialMask = visibility
         let filename = fileURL?.path ?? displayName ?? ""
         view.isEditable = false
         status.stringValue = "Running \(spec)…"
         DispatchQueue.global().async {
-            let result = Result { try xMacro(spec,text:text,range:range,filename:filename) }
+            let result = Result { try xMacro(spec,text:text,range:range,filename:filename,visibility:initialMask) }
             DispatchQueue.main.async {
                 self.view.isEditable = true
                 self.position()
@@ -799,14 +825,82 @@ private final class EditorScroller: NSScroller {
                     self.view.setSelectedRange(caret)
                     self.view.scrollRangeToVisible(caret)
                     self.position()
+                    self.showFilter(edit.visibility)
                     if !edit.message.isEmpty { self.status.stringValue = edit.message }
                 } catch { self.presentError(error) }
             }
         }
     }
 
+    func findLiteral(_ arg: String) throws {
+        let text = view.string as NSString
+        var range = view.selectedRange()
+        let start = NSMaxRange(range)
+        range = text.range(of:arg,options:.caseInsensitive,range:NSRange(location:start,length:text.length-start))
+        if range.location == NSNotFound { range = text.range(of:arg,options:.caseInsensitive) }
+        guard range.location != NSNotFound else { throw Failure("Text not found") }
+        view.setSelectedRange(range)
+        view.scrollRangeToVisible(range)
+    }
+
+    func clearFilter() {
+        guard !visibility.isEmpty else { return }
+        visibility = ""
+        filterScroll.isHidden = true
+        view.window?.makeFirstResponder(view)
+        position()
+    }
+
+    func showFilter(_ value: String) {
+        if value.isEmpty { clearFilter(); return }
+        visibility = value
+        filtered.string = String(cString: line_preview(view.string,value))
+        filtered.font = view.font
+        filterScroll.isHidden = false
+        filtered.setSelectedRange(NSRange(location:0,length:0))
+        filtered.scrollRangeToVisible(filtered.selectedRange())
+        view.window?.makeFirstResponder(filtered)
+        status.stringValue = "Filtered    RESET to edit"
+    }
+
+    func filterLines(_ request: String) throws -> Bool {
+        let active = visibility.isEmpty ? view : filtered
+        if !visibility.isEmpty && request.lowercased().hasPrefix("mark ") && active.selectedRange().length == 0 {
+            throw Failure("Select lines first")
+        }
+        let range = active.selectedRange()
+        let source = active.string as NSString
+        func row(_ offset: Int) -> Int32 {
+            Int32(1 + source.substring(to: offset).filter { $0.isNewline }.count)
+        }
+        let reply = String(cString: line_filter(request,view.string,visibility,row(range.location),
+                                                 row(max(range.location,NSMaxRange(range)-1))))
+        let value = String(reply.dropFirst())
+        switch reply.first {
+        case "E": throw Failure(value)
+        case "L": try findLiteral(value)
+        case "R": clearFilter()
+        case "V":
+            showFilter(value)
+        case "D","T":
+            let retained = reply.first == "T" ? visibility : ""
+            guard view.isEditable else { throw Failure("Document is read-only") }
+            clearFilter()
+            view.insertText(value,replacementRange:NSRange(location:0,length:view.string.utf16.count))
+            showFilter(retained)
+        case "C":
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(value,forType:.string)
+        default: return false
+        }
+        return true
+    }
+
     func execute(_ request: String) throws {
         let tokens = request.split(separator:" ",maxSplits:1)
+        let op = tokens.first?.lowercased() ?? ""
+        if ["all","x","exclude","show","reset","f","find","del","delete","mark","c","change"].contains(op),
+           try filterLines(request) { return }
         if let name = tokens.first, let body = Self.linked[name.lowercased()] {
             try applyE(body, argument:tokens.count > 1 ? String(tokens[1]) : "")
             return
@@ -825,6 +919,7 @@ private final class EditorScroller: NSScroller {
         }
         let reply = try run("nepm", ["-a",request])
         let parts = reply.split(separator:" ",maxSplits:1)
+        if parts.first != "macro" && parts.first != "error" { clearFilter() }
         let arg = parts.count > 1 ? String(parts[1]).trimmingCharacters(in:.whitespaces) : ""
         let dc = NSDocumentController.shared
         let text = view.string as NSString
@@ -847,13 +942,7 @@ private final class EditorScroller: NSScroller {
             if let i = docs.firstIndex(of:self) {
                 docs[(i + (parts.first == "next" ? 1 : docs.count-1)) % docs.count].showWindows()
             }
-        case "find":
-            let start = NSMaxRange(range)
-            range = text.range(of:arg,options:.caseInsensitive,range:NSRange(location:start,length:text.length-start))
-            if range.location == NSNotFound { range = text.range(of:arg,options:.caseInsensitive) }
-            guard range.location != NSNotFound else { throw Failure("Text not found") }
-            view.setSelectedRange(range)
-            view.scrollRangeToVisible(range)
+        case "find": try findLiteral(arg)
         case "line":
             guard let number = Int(arg), number > 0 else { throw Failure("Enter a line number") }
             var offset = 0
@@ -1298,6 +1387,20 @@ if CommandLine.arguments.contains("--smoke") {
         appearanceController.defaults.removePersistentDomain(forName: smokeSuite)
         print("DSLSH document test passed")
     }
+    doc.view.string = "skip\nO'Brien\nwarn\n"
+    try doc.execute("X ALL")
+    try doc.execute("F 'O'Brien' ALL")
+    try doc.execute("F \"warn\" ALL")
+    precondition(doc.visibility == "-++")
+    try doc.execute("DEL ALL X")
+    precondition(doc.view.string == "O'Brien\nwarn\n")
+    try doc.execute("link " + projectRoot + "/macros/filter.e")
+    try doc.execute("showmatches warn")
+    precondition(doc.visibility == "-+")
+    try doc.execute("C /r/R/*")
+    precondition(doc.visibility == "-+" && doc.view.string == "O'Brien\nwaRn\n")
+    try doc.execute("keeponlyvisible")
+    precondition(doc.view.string == "waRn\n" && doc.visibility.isEmpty)
     print("Document smoke test passed")
     exit(0)
 }

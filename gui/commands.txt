@@ -5,6 +5,11 @@ new  •  e [path]  •  s  •  q
 Create, open, save or close a document.
 n / p    Next or previous document
 f words    Find text, wrapping at the end
+X ALL    Exclude all lines
+F 'words' ALL    Show matches
+C /old/new/*    Change all visible matches
+DEL ALL X / NX    Delete excluded / visible lines
+RESET    Leave the filtered view
 g 42    Go to line 42
 upper    Uppercase the selection or current line
 syntax on / off / reload    Control highlighting

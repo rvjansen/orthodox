@@ -141,6 +141,22 @@ PROCEDURE(scan_text) {
     RESETSIGNAL
 }
 
+PROCEDURE(filter_lines) {
+    const char *reply = line_filter(GETSTRING(ARG0),GETSTRING(ARG1),GETSTRING(ARG2),GETINT(ARG(3)),GETINT(ARG(4)));
+    SETSTRING(RETURN,(char *)reply);
+    RESETSIGNAL
+}
+PROCEDURE(macro_lines) {
+    const char *reply = line_filter_macro(GETSTRING(ARG0),GETSTRING(ARG1),GETSTRING(ARG2),GETINT(ARG(3)),GETINT(ARG(4)));
+    SETSTRING(RETURN,(char *)reply);
+    RESETSIGNAL
+}
+PROCEDURE(preview_lines) {
+    const char *reply = line_preview(GETSTRING(ARG0),GETSTRING(ARG1));
+    SETSTRING(RETURN,(char *)reply);
+    RESETSIGNAL
+}
+
 /* RXPA arrays are zero-based, editor offsets and rows are one-based.
    Count UTF-8 leading bytes once instead of repeatedly searching by scalar. */
 PROCEDURE(line_index) {
@@ -274,6 +290,9 @@ PROCEDURE(set_style) {
 
 #include "nxsession.h"
 LOADFUNCS
+ADDPROC(filter_lines,"nxnative.linefilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");
+ADDPROC(macro_lines,"nxnative.macrofilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");
+ADDPROC(preview_lines,"nxnative.preview","b",".string","text=.string,mask=.string");
 ADDPROC(set_palette,"nxnative.palette","b",".void","id=.int,fg=.int,bg=.int");
 ADDPROC(convert_eol,"nxnative.crlf","b",".string","text=.string,encode=.int");
 ADDPROC(gutter,"nxnative.gutter","b",".void","y=.int,active=.int,width=.int");

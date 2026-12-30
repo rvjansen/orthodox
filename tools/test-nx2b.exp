@@ -55,12 +55,72 @@ proc finish {} {
     if {[lrange [wait] 2 end] ne {0 0}} {error "Editor failed"}
 }
 if {$curses} {
+    putfile "one hit\ntwo hit\nO'Brien\nwarn\n"
+    spawn build/$editor $path
+    see $ready
+    command "/hit/"
+    see "Found"
+    command "F"
+    see "Found"
+    send -- "!\023"
+    see "Saved"
+    verify "one hit\ntwo hit!\nO'Brien\nwarn\n"
+    command "X ALL"
+    see "lines excluded"
+    command "F 'O'Brien' ALL"
+    see "O'Brien"
+    command {F "warn" ALL}
+    see "warn"
+    command "DEL ALL X"
+    command "FILE"
+    finish
+    verify "O'Brien\nwarn\n"
+    file delete $path
+    putfile "skip\nO'Brien\nwarn\n"
+    spawn build/$editor $path
+    see $ready
+    command "xkeep missing"
+    see "Document unchanged"
+    command "xkeep O'Brien"
+    command "save"
+    see "Saved"
+    verify "O'Brien\n"
+    command "undo"
+    command "file"
+    finish
+    verify "skip\nO'Brien\nwarn\n"
+    file delete $path
+    putfile "keep old old\nskip old\nkeep OLD"
+    set script "$dir/visible.x"
+    set f [open $script w]
+    puts $f {address X
+        'x all'
+        'f "keep" all'
+        if rc = 0 then 'change /old/new/*'
+        exit rc}
+    close $f
+    spawn build/$editor $path
+    see $ready
+    command "macro $script"
+    see "keep new new"
+    command "save"
+    see "Saved"
+    verify "keep new new\nskip old\nkeep new"
+    command "change 'new' 'done' all nx"
+    see "done"
+    command "undo"
+    command "all /keep/"
+    command "c /new/old/*"
+    command "file"
+    finish
+    verify "keep old old\nskip old\nkeep old"
+    file delete $path $script
     set originalPath $path
     foreach ext {sim SIMULA} {
         set path "$dir/example.$ext"
         putfile "BeGiN\n  INTEGER n;\nEND;"
         spawn build/$editor $path
-        see "\033\[91m\033\[48;5;18mBeGiN"
+        see "\033\[38;5;210m\033\[48;5;18mBeGiN"
         see $ready
         command "syntax off"
         see "Syntax colours off"

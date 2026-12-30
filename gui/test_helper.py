@@ -31,3 +31,35 @@ menus = run("e", str(root/"macros/tools.e"))["menus"]
 assert menus["active"] == "tools"
 assert run("x", "resetmenu", menus=menus)["menus"]["active"] == "default"
 print("Macro helper passed")
+
+filters = run("link", str(root/"macros/filter.e"))["module"]
+source = "skip\r\nO'Brien\r\nmore\r\nO'Brien again\r\n"
+for kind, name, args in [("x", "xkeep", {}), ("linked", "keepmatches", {"module": filters})]:
+    kept = run(kind, name+" O'Brien", source, **args)
+    assert kept["text"] == "O'Brien\r\nO'Brien again\r\n", kept
+    assert kept["visibility"] == ""
+    unchanged = run(kind, name+" absent", source, **args)
+    assert unchanged["text"] == source and unchanged["visibility"] == "", unchanged
+shown = run("linked", "showmatches O'Brien", source, module=filters)
+assert shown["visibility"] == "-+-+" and shown["text"] == source, shown
+removed = run("linked", "drop", source, module="defc drop\n del all nx\n", visibility=shown["visibility"])
+assert removed["text"] == "skip\r\nmore\r\n", removed
+assert run("linked", "literal", "a /B\na /b", module="defc literal\n all /a /B/e\n")["visibility"] == "+-"
+assert run("linked", "rows", "a\nb\nc\nd", module="defc rows\n x all\n .line = 3\n show 1\n")["visibility"] == "--+-"
+from tempfile import TemporaryDirectory
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "visible.x"
+    path.write_text("""address X
+'x all'
+'f "keep" all'
+if rc = 0 then 'change /old/new/*'
+exit rc
+""")
+    sample = "keep old OLD\r\nskip old\r\nkeep old"
+    for kind, spec, args in [
+        ("x", str(path), {}),
+        ("linked", "visible", {"module": "defc visible\n all /keep/\n change 'old' 'new' all nx\n"})]:
+        result = run(kind, spec, sample, **args)
+        assert result["text"] == "keep new new\r\nskip old\r\nkeep new", result
+        assert result["visibility"] == "+-+", result
+print("X2 and EPM filter macros passed")

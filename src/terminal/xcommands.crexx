@@ -53,7 +53,7 @@ chooseitem: procedure = .int
   return 0
 
 runx: procedure = .string expose buffer caret starts count mark anchor finish lo hi first last profileData wrapSearch tabsize lastFind xWidth xHeight xTop xScroll ring path text point exists revision saved current total markedFile sourceLo sourceHi sourceFirst sourceLast
-  arg spec = .string, filename = .string, handle = .int, expose message = .string
+  arg spec = .string, filename = .string, handle = .int, expose message = .string, expose visibility = .string
   ring = .int[]
   path = .string[]
   text = .string[]
@@ -132,10 +132,43 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
     if upper(word(command,1)) = "COMMAND" then command = strip(substr(command,8),"L")
     op = upper(word(command,1))
     p = substr(command,length(op)+2)
+    filterReply = ""
+    if op = "F" then op = "FIND"
+    useFilter = wordpos(op,"ALL X EXCLUDE SHOW RESET FIND DEL") > 0
+    if op = "DELETE" then useFilter = upper(word(p,1)) = "ALL"
+    if op = "C" | op = "CHANGE" then useFilter = recordchange(p,visibility)
+    if browse = current & useFilter then do
+      if op <> "FIND" | wordpos(upper(p),"RESTORE REPEAT") = 0 then filterReply = nxnative..macrofilter(command,buffer,visibility,y,y)
+      if left(filterReply,1) = "L" then do
+        p = substr(filterReply,2)
+        filterReply = ""
+      end
+    end
     if op <> "L" & op <> "LOCATE" & op <> "FIND" then previousMatch = 0
     status = 0
     failure = ""
     select
+      when filterReply <> "" then do
+        code = left(filterReply,1)
+        value = substr(filterReply,2)
+        select
+          when code = "V" then visibility = value
+          when code = "R" then visibility = ""
+          when code = "D" | code = "T" then do
+            buffer = value
+            if code = "D" then visibility = ""
+            caret = 1
+            mark = ""
+            changed = 1
+          end
+          otherwise do
+            status = -6
+            if value = "No matches" then status = 1
+            if msgmode = "ON" then message = value
+          end
+        end
+      end
+      when browse = current & visibility <> "" & wordpos(op,"REPLACE INPUT KEYIN BACKSPACE JOIN DELETE C CHANGE") > 0 then failure = "RESET before editing filtered text"
       /* A macro can inspect the rest of the ring without committing
          edits to a file outside the invoking buffer's undo transaction. */
       when browse <> current & wordpos(op,"NEXT NEXT_FILE PREV PREVIOUS PREVIOUS_FILE EXTRACT UP DOWN CURSOR TOP BOTTOM MARK ALL COUNT MSG MESSAGE EMSG FIND LOCATE L REFRESH WINWAIT") = 0 then failure = "Return to the invoking file before editing"
@@ -193,7 +226,7 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
         outcome = locate(pattern,replacing,buffer,at,searchWrap)
         if outcome = "Found" then do
           rest = substr(pattern,2)
-          matchSize = pos(left(pattern,1),rest)-1
+          matchSize = lastpos(left(pattern,1),rest)-1
           if matchSize < 0 then matchSize = length(rest)
           caret = max(1,at-matchSize)
           previousMatch = caret
@@ -366,7 +399,7 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
         end
       end
       when op = "MACRO" then do
-        failure = runx(p,filename,handle,message)
+        failure = runx(p,filename,handle,message,visibility)
         changed = 1
       end
       when wordpos(op,"MSG MESSAGE EMSG") > 0 then do

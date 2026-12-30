@@ -3,8 +3,9 @@ import Foundation
 import Darwin
 #endif
 
-func xMacro(_ spec: String, text: String, range: NSRange, filename: String) throws -> XEdit {
+func xMacro(_ spec: String, text: String, range: NSRange, filename: String, visibility: String = "") throws -> XEdit {
     let doc = try XDocument(text,range,filename)
+    doc.filter.mask = visibility
     try doc.run(spec)
     return doc.edit
 }
@@ -17,6 +18,7 @@ private struct Window {
 private final class XDocument {
     let eol: String, filename: String
     var lines: [String]
+    var filter = MacroFilter()
     var trailing = false
     var y = 0, x = 0
     var mark: (Int,Int,Int?,Int?)?
@@ -53,7 +55,7 @@ private final class XDocument {
         let prefix = lines.prefix(y).reduce(0) { $0 + $1.utf16.count + eol.utf16.count }
         let offset = prefix + String(lines[y].unicodeScalars.prefix(x)).utf16.count
         return XEdit(text:lines.joined(separator:eol)+(trailing ? eol : ""),
-                     offset:offset,message:message,menuOperations:menus)
+                     offset:offset,message:message,menuOperations:menus,visibility:filter.mask)
     }
 
     func extract(_ name: String, row: Int) throws -> [String] {
@@ -89,6 +91,20 @@ private final class XDocument {
         let op = words.prefix(while: { $0 != " " }).uppercased()
         let arg = String(words.dropFirst(op.count+1))
         let value = arg.trimmingCharacters(in:.whitespaces)
+        if MacroFilter.verbs.contains(op.lowercased()) && !(op == "DELETE" && (value.isEmpty || value == "1")) {
+            let source = edit.text
+            let (rc,replacement) = try filter.execute(String(words),source,y+1,&message)
+            if let replacement {
+                (lines,trailing) = MacroFilter.split(replacement,separator:eol)
+                y = 0
+                x = 0
+                mark = nil
+            }
+            return rc
+        }
+        if !filter.mask.isEmpty && ["REPLACE","DELETE","INPUT","KEYIN","BACKSPACE","JOIN"].contains(op) {
+            throw Failure("RESET before editing filtered text")
+        }
         let line = lines[y].unicodeScalars
         switch op {
         case "BUILDSUBMENU","BUILDMENUITEM","SHOWMENU":

@@ -29,6 +29,10 @@ def load():
     lib.keywords_scan.argtypes = [c.c_void_p, c.c_char_p, c.c_size_t, c.c_int,
                                   c.POINTER(c.c_size_t)]
     lib.keywords_scan.restype = c.POINTER(Span)
+    lib.line_filter.argtypes = [c.c_char_p]*3 + [c.c_int]*2
+    lib.line_filter.restype = c.c_char_p
+    lib.line_preview.argtypes = [c.c_char_p]*2
+    lib.line_preview.restype = c.c_char_p
     return lib
 
 

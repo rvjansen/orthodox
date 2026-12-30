@@ -7,7 +7,7 @@ import sys
 import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gio, GLib, Gtk, Gdk, Pango
-from syntax import ROOT, PALETTES, Scanner
+from syntax import ROOT, PALETTES, Scanner, library
 import macros
 
 PROGRAM = ROOT / "build/nepm.rxbin"
@@ -32,6 +32,8 @@ class Editor(Gtk.ApplicationWindow):
         self.path = path
         self.view = Gtk.TextView(monospace=True, left_margin=10, top_margin=8)
         self.buffer = self.view.get_buffer()
+        self.visibility = b""
+        self.buffer.connect("changed", self.clear_filter)
         self.status = Gtk.Label(xalign=0, ellipsize=3)
         self.command = Gtk.Entry(placeholder_text="Command   ·   f text   ·   g line   ·   upper")
         self.command.connect("activate", self.execute)
@@ -337,6 +339,60 @@ class Editor(Gtk.ApplicationWindow):
         elif choice == 2:
             self.save(self.destroy)
 
+    def clear_filter(self, *_):
+        if self.visibility:
+            self.visibility = b""
+            self.view.set_buffer(self.buffer)
+            self.view.set_editable(not self.busy)
+
+    def show_filter(self, value):
+        if not value:
+            self.clear_filter()
+            return
+        original = self.buffer.get_text(*self.buffer.get_bounds(), True).encode()
+        preview = Gtk.TextBuffer()
+        preview.set_text(library.line_preview(original, value).decode())
+        preview.place_cursor(preview.get_start_iter())
+        self.visibility = value
+        self.view.set_buffer(preview)
+        self.view.set_editable(False)
+        self.status.set_text("Filtered    RESET to edit")
+
+    def filter_lines(self, request):
+        buf = self.view.get_buffer()
+        caret = buf.get_iter_at_mark(buf.get_insert())
+        if self.visibility and request.lower().startswith("mark ") and not buf.get_has_selection():
+            raise ValueError("Select lines first")
+        start, end = buf.get_selection_bounds() or (caret, caret)
+        first = start.get_line()+1
+        last = max(first, end.get_line()+int(not end.starts_line()))
+        original = self.buffer.get_text(*self.buffer.get_bounds(), True).encode()
+        reply = library.line_filter(request.encode(), original, self.visibility, first, last)
+        code, value = reply[:1], reply[1:]
+        if code == b"E":
+            raise ValueError(value.decode())
+        if code == b"V":
+            self.show_filter(value)
+        elif code == b"L":
+            self.dispatch("find", value.decode())
+        elif code == b"C":
+            self.view.get_clipboard().set(value.decode())
+        elif code in (b"R", b"D", b"T"):
+            retained = self.visibility if code == b"T" else b""
+            self.clear_filter()
+            if code != b"R":
+                self.buffer.begin_user_action()
+                try:
+                    self.buffer.delete(*self.buffer.get_bounds())
+                    self.buffer.insert(self.buffer.get_start_iter(), value.decode())
+                finally:
+                    self.buffer.end_user_action()
+            self.status.set_text("")
+            self.show_filter(retained)
+        else:
+            return False
+        return True
+
     def execute(self, entry):
         request = entry.get_text().strip()
         if self.busy or not request:
@@ -348,6 +404,9 @@ class Editor(Gtk.ApplicationWindow):
         entry.set_text("")
         self.view.grab_focus()
         try:
+            if library and name in ("all", "x", "exclude", "show", "reset", "f", "find", "del", "delete", "mark", "c", "change"):
+                if self.filter_lines(request):
+                    return
             if name in macros.linked:
                 return macros.run(self, "linked", request)
             if name == "menu":
@@ -365,6 +424,8 @@ class Editor(Gtk.ApplicationWindow):
             self.status.set_text(str(error))
 
     def dispatch(self, op, arg=""):
+        if op != "macro" or arg == "upper":
+            self.clear_filter()
         buf = self.buffer
         caret = buf.get_iter_at_mark(buf.get_insert())
         selection = buf.get_selection_bounds()
@@ -410,7 +471,7 @@ class Editor(Gtk.ApplicationWindow):
             macros.run(self, op, arg)
         else:
             raise ValueError(arg if op == "error" else "Unsupported or incomplete command")
-        if op in ("line", "find", "macro"):
+        if not self.visibility and op in ("line", "find", "macro"):
             self.view.scroll_mark_onscreen(buf.get_insert())
 
 

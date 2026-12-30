@@ -60,6 +60,24 @@ sealed partial class Editor
                 await Execute("duplicate");
                 Check(Plain().StartsWith("say '😀'\rsay '😀'\r"), "Linked E command");
             }
+            text.TextDocument.SetText(TextSetOptions.None, "skip\rO'Brien\rwarn");
+            await Execute("X ALL");
+            await Execute("F 'O'Brien' ALL");
+            await Execute("F \"warn\" ALL");
+            Check(visibility == "-++", "Quoted find");
+            await Execute("CHANGE 'a' 'A' ALL NX");
+            Check(Plain() == "skip\rO'Brien\rwArn" && visibility == "-++", "Visible change");
+            await Execute("C /A/a/*e");
+            await Execute("DEL ALL X");
+            Check(Plain() == "O'Brien\rwarn", "Delete excluded lines");
+            if (File.Exists(Path.Combine(AppContext.BaseDirectory, "nepm-helper.exe")))
+            {
+                await Macro("link", Path.Combine(Root, "macros", "filter.e"));
+                await Execute("showmatches warn");
+                Check(visibility == "-+", "E filter preview");
+                await Execute("keeponlyvisible");
+                Check(Plain() == "warn" && visibility == "", "E delete excluded");
+            }
             Environment.ExitCode = 0;
         }
         catch (Exception error)

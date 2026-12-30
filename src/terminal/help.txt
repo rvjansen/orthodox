@@ -106,14 +106,14 @@ Locate and change
 /text        Find, ignoring case
 l /text/e    Match exact case
 l /text/s    Match a whole word
-Ctrl-F       Repeat last find
+F or Ctrl-F  Repeat last find
 
 c /old/new/     Replace once
-c /old/new/*    Replace to EOF
+c /old/new/*    Visible matches only
 
-Search from the cursor. Use top
-before a whole-file change.
-bottom goes to the last line.
+X ALL then F 'text' ALL
+DEL ALL X / NX  Delete hidden / shown
+RESET           Clear filter
 
 cREXX filters
 Use upper to capitalise the current

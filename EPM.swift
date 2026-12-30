@@ -8,7 +8,7 @@ struct EModule {
 
     init(_ source: String) throws {
         let lexer = try NSRegularExpression(pattern: #"/\*[\s\S]*?\*/|--[^\r\n]*|'(?:''|[^'\r\n])*'|"(?:""|[^"\r\n])*"|\r\n|[\r\n;]|[.\w]+|\|\||<>|==|<=|>=|\S"#)
-        var line = 1, start = 1
+        var line = 1, start = 1, firstOffset = 0, lastOffset = 0
         var words = [String](), active = [String]()
         let text = source as NSString
         for match in lexer.matches(in: source, range: NSRange(location:0,length:text.length)) {
@@ -30,11 +30,17 @@ struct EModule {
                 } else if ["defproc","definit","defkeys","defload","defmain","def","defexit","defselect"].contains(first) {
                     active = []
                 } else {
+                    // Preserve delimiters, interior spaces and case in literal filter commands.
+                    if MacroFilter.verbs.contains(first) && words.dropFirst().first != "=" {
+                        let range = NSRange(location:firstOffset,length:lastOffset-firstOffset)
+                        words = [first,text.substring(with:range)]
+                    }
                     for name in active { commands[name]?.append((start,words)) }
                 }
                 words = []
             } else {
-                if words.isEmpty { start = line }
+                if words.isEmpty { start = line; firstOffset = match.range.location }
+                lastOffset = NSMaxRange(match.range)
                 if token == "'" || token == "\"" { throw Failure("Unclosed string on line \(line)") }
                 words.append(token.first == "'" || token.first == "\"" ? token : token.lowercased())
             }
@@ -51,6 +57,39 @@ struct EModule {
     }
 }
 
+// A macro edits a private document. Return its visibility with the text
+// so a failed invocation cannot leave a partial filter in the editor.
+struct MacroFilter {
+    static let verbs = ["all","x","exclude","show","reset","f","find","del","delete","c","change"]
+    var mask = ""
+
+    mutating func execute(_ request: String, _ text: String, _ row: Int,
+                          _ message: inout String) throws -> (Int, String?) {
+        let reply = String(cString:line_filter_macro(request,text,mask,Int32(row),Int32(row)))
+        let value = String(reply.dropFirst())
+        switch reply.first {
+        case "V": mask = value
+        case "R": mask = ""
+        case "T": return (0,value)
+        case "D":
+            mask = ""
+            return (0,value)
+        case "E":
+            message = value
+            return (value == "No matches" ? 1 : -6,nil)
+        default: throw Failure("Expected a line filter command or FIND with ALL")
+        }
+        return (0,nil)
+    }
+
+    static func split(_ text: String, separator: String) -> ([String], Bool) {
+        var parts = text.components(separatedBy:separator)
+        let trailing = parts.count > 1 && parts.last == ""
+        if trailing { parts.removeLast() }
+        return (parts,trailing)
+    }
+}
+
 // Evaluate a command against a private copy. Commit only on success.
 final class EBuffer {
     var lines: [String]
@@ -61,7 +100,8 @@ final class EBuffer {
     var vars: [String:String]
     let argument: String
     let separator: String
-    let trailing: Bool
+    var filter = MacroFilter()
+    var trailing: Bool
     var text: String { lines.joined(separator:separator) + (trailing ? separator : "") }
     var cursor: Int {
         let prefix = lines.prefix(row-1).reduce(0) { $0 + $1.utf16.count + separator.utf16.count }
@@ -200,6 +240,20 @@ final class EBuffer {
                         vars[op] = value
                     }
                     continue
+                }
+                if op == "command" || MacroFilter.verbs.contains(op) {
+                    let request = op == "command" ? try evaluate(args) : w[1]
+                    let (rc,replacement) = try filter.execute(request,text,row,&message)
+                    vars["rc"] = String(rc)
+                    if let replacement {
+                        (lines,trailing) = MacroFilter.split(replacement,separator:separator)
+                        row = 1
+                        col = 1
+                    }
+                    continue
+                }
+                if !filter.mask.isEmpty && ["replaceline","insertline","deleteline","keyin"].contains(op) {
+                    throw Failure("RESET before editing filtered text")
                 }
                 if ["buildsubmenu","buildmenuitem","showmenu"].contains(op) {
                     var fields = [op], expression = [String]()
