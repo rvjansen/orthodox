@@ -1,3 +1,26 @@
+# Eastern Orthodox that is
+
+Before the demise of OS/2 at the workplace forced me to go to Emacs
+for all Personal Computer editing, I used the E3, T2, X2 and EPM editors.
+
+This repository contains cross-platform versions of EPM and X2, built on
+a [crexx](https://github.com/adesutherland/CREXX) core with a native GUI
+for EPM and crxcurses for X2. I did some good work on them in the day (the nineties)
+and I am happy to have them available again.
+
+These are reverse engineered versions written in Rexx, but I want to
+acknowledge the work of Tim Baldwin (XE, TC), Clark Maurer, Bryan Lewis, 
+Jean Christophe Bandini, Richard Redpath, Davis Foulger, and Larry Margolis, who did
+work on the originals, E, E3, and EOS2. Larry Margolis and Clark Maurer made EPM,
+which was eventually included in OS/2 as its Programmer's Editor.
+
+E in turn was influenced by IBM's Personal Editor, by Jim Wyllie.
+
+X2 also includes some features from VM's XEDIT editor, which was originally written by Xavier de Lamberterie.
+
+Both NEPM and NX2 here are programmable by Rexx, CREXX and the E macro language. As they share
+the same CREXX engine, there was no reason to leave E macro's out of NX2.
+
 # nepm — new EPM
 
 A graphical editor inspired by OS/2 EPM. The command processor lives in
