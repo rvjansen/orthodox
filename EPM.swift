@@ -60,7 +60,7 @@ struct EModule {
 // A macro edits a private document. Return its visibility with the text
 // so a failed invocation cannot leave a partial filter in the editor.
 struct MacroFilter {
-    static let verbs = ["all","x","exclude","show","reset","f","find","del","delete","c","change"]
+    static let verbs = ["hex","all","x","exclude","show","reset","f","find","del","delete","c","change"]
     var mask = ""
 
     mutating func execute(_ request: String, _ text: String, _ row: Int,

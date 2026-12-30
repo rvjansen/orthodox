@@ -428,6 +428,19 @@ private final class EditorFont: NSObject {
     }
 }
 
+final class PreviewTextView: NSTextView {
+    override func keyDown(with event: NSEvent) {
+        if let editor = delegate as? Editor, editor.visibility == "HEX",
+           event.modifierFlags.intersection([.command,.control,.option]).isEmpty,
+           let key = event.characters, key.count == 1, let digit = key.first?.asciiValue,
+           digit >= 32 && digit < 127 {
+            editor.overwriteHex(Int32(digit))
+        } else {
+            super.keyDown(with:event)
+        }
+    }
+}
+
 final class EditorTextView: NSTextView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -452,7 +465,7 @@ private final class EditorScroller: NSScroller {
 
 @objc(Editor) class Editor: NSDocument, NSTextViewDelegate, NSTextFieldDelegate {
     let view = EditorTextView()
-    let filtered = NSTextView()
+    let filtered = PreviewTextView()
     let filterScroll = NSScrollView()
     var visibility = ""
     let command = NSTextField()
@@ -685,6 +698,11 @@ private final class EditorScroller: NSScroller {
         filtered.isEditable = false
         filtered.delegate = self
         filtered.isVerticallyResizable = true
+        filtered.isHorizontallyResizable = true
+        filtered.maxSize = view.maxSize
+        filtered.textContainer?.widthTracksTextView = false
+        filtered.textContainer?.containerSize = view.maxSize
+        filterScroll.hasHorizontalScroller = true
         filtered.autoresizingMask = [.width]
         filterScroll.documentView = filtered
         filterScroll.hasVerticalScroller = true
@@ -737,7 +755,7 @@ private final class EditorScroller: NSScroller {
     }
     func position() {
         if !visibility.isEmpty {
-            status.stringValue = "Filtered    RESET to edit"
+            status.stringValue = visibility == "HEX" ? "HEX    Overtype a digit    HEX OFF to exit" : "Filtered    RESET to edit"
             return
         }
         let s = view.string as NSString
@@ -851,16 +869,44 @@ private final class EditorScroller: NSScroller {
         position()
     }
 
-    func showFilter(_ value: String) {
+    func overwriteHex(_ digit: Int32) {
+        guard visibility == "HEX", view.isEditable else { return }
+        let offset = filtered.selectedRange().location
+        let prefix = (filtered.string as NSString).substring(to:offset)
+        let rows = prefix.components(separatedBy:"\n")
+        let col = rows.last!.utf16.count
+        let reply = String(cString:hex_edit(view.string,Int32(rows.count),Int32(col+1),digit))
+        guard reply.first == "T" else {
+            status.stringValue = String(reply.dropFirst())
+            return
+        }
+        let value = String(reply.dropFirst())
+        if value.utf8.elementsEqual(view.string.utf8) == false {
+            clearFilter()
+            view.insertText(value,replacementRange:NSRange(location:0,length:view.string.utf16.count))
+        }
+        showFilter("HEX",digitPosition:(rows.count-1,col+1))
+    }
+
+    func showFilter(_ value: String, digitPosition: (Int,Int)? = nil) {
         if value.isEmpty { clearFilter(); return }
         visibility = value
         filtered.string = String(cString: line_preview(view.string,value))
         filtered.font = view.font
         filterScroll.isHidden = false
-        filtered.setSelectedRange(NSRange(location:0,length:0))
+        var offset = 0
+        if value == "HEX" {
+            let lines = filtered.string.components(separatedBy:"\n")
+            let current = (view.string as NSString).substring(to:view.selectedRange().location).filter { $0.isNewline }.count
+            let (row,col) = digitPosition ?? (current*3+1,0)
+            let index = min(row,lines.count-1)
+            offset = lines.prefix(index).reduce(0) { $0 + $1.utf16.count + 1 }
+            offset += min(col,max(0,lines[index].utf16.count-1))
+        }
+        filtered.setSelectedRange(NSRange(location:offset,length:0))
         filtered.scrollRangeToVisible(filtered.selectedRange())
         view.window?.makeFirstResponder(filtered)
-        status.stringValue = "Filtered    RESET to edit"
+        position()
     }
 
     func filterLines(_ request: String) throws -> Bool {
@@ -899,7 +945,7 @@ private final class EditorScroller: NSScroller {
     func execute(_ request: String) throws {
         let tokens = request.split(separator:" ",maxSplits:1)
         let op = tokens.first?.lowercased() ?? ""
-        if ["all","x","exclude","show","reset","f","find","del","delete","mark","c","change"].contains(op),
+        if ["hex","all","x","exclude","show","reset","f","find","del","delete","mark","c","change"].contains(op),
            try filterLines(request) { return }
         if let name = tokens.first, let body = Self.linked[name.lowercased()] {
             try applyE(body, argument:tokens.count > 1 ? String(tokens[1]) : "")
@@ -1401,6 +1447,16 @@ if CommandLine.arguments.contains("--smoke") {
     precondition(doc.visibility == "-+" && doc.view.string == "O'Brien\nwaRn\n")
     try doc.execute("keeponlyvisible")
     precondition(doc.view.string == "waRn\n" && doc.visibility.isEmpty)
+    doc.view.string = "ABC\nxyz"
+    doc.view.setSelectedRange(NSRange(location:0,length:0))
+    try doc.execute("HEX ON")
+    precondition(doc.filtered.string == "ABC\n444\n123\nxyz\n777\n89A")
+    doc.overwriteHex(54)
+    precondition(doc.view.string == "aBC\nxyz")
+    try doc.execute("HEX")
+    precondition(doc.visibility.isEmpty)
+    doc.view.undoManager?.undo()
+    precondition(doc.view.string == "ABC\nxyz")
     print("Document smoke test passed")
     exit(0)
 }

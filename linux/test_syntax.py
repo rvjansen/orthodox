@@ -64,3 +64,20 @@ assert change(b"c /old/new/*", b"---") == b"ENo matches"
 assert change(b"c /skip/show/*") == b"ENo matches"
 assert change(b"c /old/new/* x").startswith(b"E")
 print("Visible changes passed")
+
+assert lines("hex") == b"VHEX"
+assert lines("hex off", b"HEX") == b"R"
+assert lines("hex", b"HEX") == b"R"
+assert lines("hex on", b"HEX") == b"VHEX"
+assert lines("hex nonsense").startswith(b"E")
+assert lines("del all x", b"HEX").startswith(b"E")
+assert library.line_preview(b"ABC\r\n\r\nxyz", b"HEX") == b"ABC\n444\n123\n\n\n\nxyz\n777\n89A"
+assert library.line_preview("é".encode(), b"HEX") == "é\nCA\n39".encode()
+assert library.hex_edit(b"AB\r\nCD", 6, 2, ord("f")) == b"TAB\r\nCO"
+assert library.hex_edit("é".encode(), 3, 2, ord("8")) == "Tè".encode()
+for source, row, col, digit in [(b"abc", 1, 1, "2"), (b"a", 2, 2, "f"),
+                                (b"a", 2, 1, "f"), (b"@", 2, 1, "0"),
+                                (b"J", 2, 1, "0"), ("é".encode(), 2, 2, "e"),
+                                ("😀".encode(), 2, 2, "8"), (b"ABC", 3, 1, "g")]:
+    assert library.hex_edit(source, row, col, ord(digit)).startswith(b"E")
+print("Hex view and UTF-8 edits passed")

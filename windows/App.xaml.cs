@@ -126,6 +126,29 @@ sealed partial class Editor : Window
             }
             status.Text = $"Line {line}    Column {col}";
         };
+        preview.PreviewKeyDown += (_, args) =>
+        {
+            if (visibility != "HEX" || busy) return;
+            var control = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control);
+            if ((control & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0)
+            {
+                if (args.Key == VirtualKey.Z || args.Key == VirtualKey.Y)
+                {
+                    ClearFilter();
+                    if (args.Key == VirtualKey.Z) text.TextDocument.Undo();
+                    else text.TextDocument.Redo();
+                    args.Handled = true;
+                }
+                return;
+            }
+            int key = (int)args.Key;
+            if (key >= 96 && key <= 105) key -= 48; // Numeric keypad
+            if (key is >= '0' and <= '9' or >= 'A' and <= 'F')
+            {
+                args.Handled = true;
+                OverwriteHex(key);
+            }
+        };
         command.KeyDown += async (_, args) =>
         {
             if (args.Key != VirtualKey.Enter) return;
@@ -201,7 +224,7 @@ sealed partial class Editor : Window
         command.Text = "";
         text.Focus(FocusState.Programmatic);
         var tokens = request.Split(' ', 2);
-        if (tokens[0].ToLowerInvariant() is "all" or "x" or "exclude" or "show" or "reset" or "f" or "find" or "del" or "delete" or "mark" or "c" or "change")
+        if (tokens[0].ToLowerInvariant() is "hex" or "all" or "x" or "exclude" or "show" or "reset" or "f" or "find" or "del" or "delete" or "mark" or "c" or "change")
         {
             if (FilterLines(request)) return;
         }

@@ -134,7 +134,7 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
     p = substr(command,length(op)+2)
     filterReply = ""
     if op = "F" then op = "FIND"
-    useFilter = wordpos(op,"ALL X EXCLUDE SHOW RESET FIND DEL") > 0
+    useFilter = wordpos(op,"HEX ALL X EXCLUDE SHOW RESET FIND DEL") > 0
     if op = "DELETE" then useFilter = upper(word(p,1)) = "ALL"
     if op = "C" | op = "CHANGE" then useFilter = recordchange(p,visibility)
     if browse = current & useFilter then do

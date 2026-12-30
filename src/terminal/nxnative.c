@@ -151,6 +151,11 @@ PROCEDURE(macro_lines) {
     SETSTRING(RETURN,(char *)reply);
     RESETSIGNAL
 }
+PROCEDURE(overwrite_hex) {
+    const char *reply = hex_edit(GETSTRING(ARG0),GETINT(ARG1),GETINT(ARG2),GETSTRING(ARG(3))[0]);
+    SETSTRING(RETURN,(char *)reply);
+    RESETSIGNAL
+}
 PROCEDURE(preview_lines) {
     const char *reply = line_preview(GETSTRING(ARG0),GETSTRING(ARG1));
     SETSTRING(RETURN,(char *)reply);
@@ -292,6 +297,7 @@ PROCEDURE(set_style) {
 LOADFUNCS
 ADDPROC(filter_lines,"nxnative.linefilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");
 ADDPROC(macro_lines,"nxnative.macrofilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");
+ADDPROC(overwrite_hex,"nxnative.hexdigit","b",".string","text=.string,row=.int,col=.int,digit=.string");
 ADDPROC(preview_lines,"nxnative.preview","b",".string","text=.string,mask=.string");
 ADDPROC(set_palette,"nxnative.palette","b",".void","id=.int,fg=.int,bg=.int");
 ADDPROC(convert_eol,"nxnative.crlf","b",".string","text=.string,encode=.int");

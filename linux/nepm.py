@@ -154,6 +154,15 @@ class Editor(Gtk.ApplicationWindow):
             self.command.set_text((self.history + [""])[self.index])
             self.command.set_position(-1)
             return True
+        if self.visibility == b"HEX" and self.view.has_focus() and not self.busy:
+            if modifiers & Gdk.ModifierType.CONTROL_MASK and key in (Gdk.KEY_z, Gdk.KEY_y):
+                self.clear_filter()
+                (self.buffer.undo if key == Gdk.KEY_z else self.buffer.redo)()
+                return True
+            digit = Gdk.keyval_to_unicode(key)
+            if 32 <= digit < 127 and not modifiers & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+                self.overwrite_hex(digit)
+                return True
         if modifiers & Gdk.ModifierType.CONTROL_MASK:
             action = {Gdk.KEY_s: self.save, Gdk.KEY_o: self.choose, Gdk.KEY_n: self.new,
                       Gdk.KEY_w: self.close, Gdk.KEY_f: self.find,
@@ -345,18 +354,50 @@ class Editor(Gtk.ApplicationWindow):
             self.view.set_buffer(self.buffer)
             self.view.set_editable(not self.busy)
 
-    def show_filter(self, value):
+    def overwrite_hex(self, digit):
+        preview = self.view.get_buffer()
+        caret = preview.get_iter_at_mark(preview.get_insert())
+        row, col = caret.get_line(), caret.get_line_offset()
+        original = self.buffer.get_text(*self.buffer.get_bounds(), True).encode()
+        reply = library.hex_edit(original, row+1, col+1, digit)
+        if reply[:1] == b"E":
+            self.status.set_text(reply[1:].decode())
+            return
+        if reply[1:] != original:
+            self.clear_filter()
+            self.replace_document(reply[1:].decode())
+        self.show_filter(b"HEX", (row, col+1))
+
+    def replace_document(self, value):
+        self.buffer.begin_user_action()
+        try:
+            self.buffer.delete(*self.buffer.get_bounds())
+            self.buffer.insert(self.buffer.get_start_iter(), value)
+        finally:
+            self.buffer.end_user_action()
+
+    def show_filter(self, value, digit_position=None):
         if not value:
             self.clear_filter()
             return
         original = self.buffer.get_text(*self.buffer.get_bounds(), True).encode()
         preview = Gtk.TextBuffer()
         preview.set_text(library.line_preview(original, value).decode())
-        preview.place_cursor(preview.get_start_iter())
+        if value == b"HEX":
+            current = self.buffer.get_iter_at_mark(self.buffer.get_insert()).get_line()
+            row, col = digit_position or (current*3+1, 0)
+            it = preview.get_iter_at_line(min(row, preview.get_line_count()-1))[1]
+            if not it.ends_line():
+                it.forward_to_line_end()
+                it.set_line_offset(min(col, max(0, it.get_line_offset()-1)))
+            preview.place_cursor(it)
+        else:
+            preview.place_cursor(preview.get_start_iter())
         self.visibility = value
         self.view.set_buffer(preview)
         self.view.set_editable(False)
-        self.status.set_text("Filtered    RESET to edit")
+        self.view.scroll_mark_onscreen(preview.get_insert())
+        self.status.set_text("HEX    Overtype a digit    HEX OFF to exit" if value == b"HEX" else "Filtered    RESET to edit")
 
     def filter_lines(self, request):
         buf = self.view.get_buffer()
@@ -381,12 +422,7 @@ class Editor(Gtk.ApplicationWindow):
             retained = self.visibility if code == b"T" else b""
             self.clear_filter()
             if code != b"R":
-                self.buffer.begin_user_action()
-                try:
-                    self.buffer.delete(*self.buffer.get_bounds())
-                    self.buffer.insert(self.buffer.get_start_iter(), value.decode())
-                finally:
-                    self.buffer.end_user_action()
+                self.replace_document(value.decode())
             self.status.set_text("")
             self.show_filter(retained)
         else:
@@ -404,7 +440,7 @@ class Editor(Gtk.ApplicationWindow):
         entry.set_text("")
         self.view.grab_focus()
         try:
-            if library and name in ("all", "x", "exclude", "show", "reset", "f", "find", "del", "delete", "mark", "c", "change"):
+            if library and name in ("hex", "all", "x", "exclude", "show", "reset", "f", "find", "del", "delete", "mark", "c", "change"):
                 if self.filter_lines(request):
                     return
             if name in macros.linked:

@@ -114,7 +114,7 @@ c /old/new/*    Visible matches only
 X ALL then F 'text' ALL
 DEL ALL X / NX  Delete hidden / shown
 RESET           Clear filter
-
+HEX [ON/OFF]    Edit byte digits
 cREXX filters
 Use upper to capitalise the current
 line or marked text.

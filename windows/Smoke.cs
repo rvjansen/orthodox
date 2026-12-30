@@ -78,6 +78,14 @@ sealed partial class Editor
                 await Execute("keeponlyvisible");
                 Check(Plain() == "warn" && visibility == "", "E delete excluded");
             }
+            text.TextDocument.SetText(TextSetOptions.None, "ABC\rxyz");
+            Select(0, 0);
+            await Execute("HEX ON");
+            Check(preview.Text == "ABC\r444\r123\rxyz\r777\r89A", "Hex rows");
+            OverwriteHex('6');
+            Check(Plain() == "aBC\rxyz", "Hex overwrite");
+            await Execute("HEX");
+            Check(visibility == "", "Hex toggle");
             Environment.ExitCode = 0;
         }
         catch (Exception error)

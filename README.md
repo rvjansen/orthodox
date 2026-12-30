@@ -650,6 +650,31 @@ Rectangle columns count characters, so tabs and wide glyphs may not align.
 Undo groups consecutive typing and stores up to 150 snapshots. This version
 targets modest UTF-8 files with LF or CRLF. Run `make test-nx2` for tests.
 
+### Editing hexadecimal digits in nx2 and nepm
+
+Enter `HEX ON` to see each line followed by its high and low hexadecimal
+digits. `HEX OFF` restores the text view. Bare `HEX` toggles the display.
+The same commands work in X2 macros through `ADDRESS X` and in nepm E
+commands. Use `RESET` to leave a line filter before switching to HEX.
+
+For example, the first column below represents A (hex 41).
+
+```text
+ABC
+444
+123
+```
+
+Move to a digit with the arrow keys and type 0–9 or A–F to overwrite it.
+Changing the first 4 to 6 changes A to a (hex 61). Undo restores the previous
+text. Save writes only the document, never the displayed digit rows.
+
+Each digit column represents one UTF-8 byte, so a character like é uses
+two columns (C3 A9). Control characters appear as dots. Line endings are
+preserved separately. HEX rejects changes that would introduce a NUL,
+a line break or invalid UTF-8. Use the normal text view to insert or delete
+characters or change the length of a multibyte character.
+
 ### Filtering lines in nx2 and nepm
 
 Enter these commands one at a time to keep only errors and warnings.

@@ -63,3 +63,12 @@ exit rc
         assert result["text"] == "keep new new\r\nskip old\r\nkeep new", result
         assert result["visibility"] == "+-+", result
 print("X2 and EPM filter macros passed")
+
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "hexview.x"
+    path.write_text("address X\n'hex on'\nexit rc\n")
+    shown = run("x", str(path), "ABC")
+    assert shown["visibility"] == "HEX" and shown["text"] == "ABC", shown
+    off = run("linked", "hexview", "ABC", module="defc hexview\n hex\n", visibility="HEX")
+    assert off["visibility"] == "" and off["text"] == "ABC", off
+print("X2 and EPM HEX commands passed")

@@ -13,6 +13,17 @@ with TemporaryDirectory() as directory:
     path.write_bytes("one\r\nCafé two\r\n".encode())
     window = Editor(app, path)
     buf = window.buffer
+    buf.place_cursor(buf.get_start_iter())
+    window.command.set_text("hex on")
+    window.execute(window.command)
+    assert window.visibility == b"HEX"
+    window.overwrite_hex(ord("4"))
+    assert buf.get_text(*buf.get_bounds(), True) == "One\r\nCafé two\r\n"
+    window.command.set_text("hex")
+    window.execute(window.command)
+    assert not window.visibility
+    buf.undo()
+    assert buf.get_text(*buf.get_bounds(), True) == "one\r\nCafé two\r\n"
     for request in ("X ALL", "F 'two' ALL", "change 'o' 'O' all nx"):
         window.command.set_text(request)
         window.execute(window.command)

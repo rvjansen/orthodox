@@ -115,6 +115,33 @@ if {$curses} {
     finish
     verify "keep old old\nskip old\nkeep old"
     file delete $path $script
+    putfile "ABC\r\nxyz\r\n"
+    spawn build/$editor $path
+    see $ready
+    set script "$dir/hexview.x"
+    set f [open $script w]
+    puts $f {address X
+        'hex on'
+        exit rc}
+    close $f
+    command "macro $script"
+    see "444"
+    see "123"
+    send -- "6"
+    see "aBC"
+    send -- "\023"
+    see "Saved"
+    verify "aBC\r\nxyz\r\n"
+    command "undo"
+    command "hex"
+    see "444"
+    send -- "\033OB2"
+    after 100
+    command "hex off"
+    command "file"
+    finish
+    verify "BBC\r\nxyz\r\n"
+    file delete $path $script
     set originalPath $path
     foreach ext {sim SIMULA} {
         set path "$dir/example.$ext"

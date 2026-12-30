@@ -124,12 +124,63 @@ string changeLines(const vector<Record> &lines, string_view mask, string_view ar
     return found ? result : "ENo matches";
 }
 
+// The text hosts store UTF-8. A single-byte overwrite must preserve the
+// length of the scalar, including the restrictions on its second byte.
+bool validOverwrite(string_view line, size_t pos, unsigned char byte) {
+    auto width = [](unsigned char ch) {
+        return ch < 128 ? 1 : ch < 192 ? 0 : ch < 194 ? -1 :
+               ch < 224 ? 2 : ch < 240 ? 3 : ch < 245 ? 4 : -1;
+    };
+    if (byte == 0 || byte == '\r' || byte == '\n' || width(byte) < 0 ||
+        width(byte) != width(line[pos])) return false;
+    if (byte < 128) return true;
+    if (!pos && width(byte) == 0) return false;
+    size_t lead = width(byte) == 0 ? pos-1 : pos;
+    if (lead+1 >= line.size()) return false;
+    unsigned char a = lead == pos ? byte : line[lead];
+    unsigned char b = lead == pos ? line[lead+1] : byte;
+    return !(a == 0xe0 && b < 0xa0) && !(a == 0xed && b >= 0xa0) &&
+           !(a == 0xf0 && b < 0x90) && !(a == 0xf4 && b >= 0x90);
+}
+
+constexpr char hexDigits[] = "0123456789ABCDEF";
+
+// One-based display coordinates. Each record occupies three rows.
+string hexDigit(string_view text, int row, int column, char digit) {
+    if (row <= 0 || (row-1)%3 == 0) return "ESelect a hex digit below the text";
+    if (digit >= 'a' && digit <= 'f') digit -= 'a'-'A';
+    auto nibble = string_view(hexDigits).find(digit);
+    if (nibble == string_view::npos) return "EEnter a digit from 0 to F";
+    auto lines = records(text);
+    size_t index = (row-1)/3;
+    if (index >= lines.size() || column < 1 || size_t(column) > lines[index].body.size())
+        return "ESelect an existing byte";
+    auto body = lines[index].body;
+    size_t pos = column-1;
+    unsigned char old = body[pos];
+    unsigned char byte = row%3 == 2 ? (old & 15) | (nibble << 4) : (old & 240) | nibble;
+    if (!validOverwrite(body,pos,byte)) return "EInvalid UTF-8, NUL or line break";
+    string result = "T";
+    result += text;
+    result[1 + (body.data()-text.data()) + pos] = char(byte);
+    return result;
+}
+
 string filterCommand(string_view request, string_view text, string_view prior, int row, int endRow, bool physical = false) {
     request = trimLineArg(request);
     auto split = request.find_first_of(" \t");
     auto op = upper(request.substr(0, split));
     auto arg = split == request.npos ? string_view() : trimLineArg(request.substr(split));
     auto option = upper(arg);
+    if (op == "HEX") {
+        if (option != "" && option != "ON" && option != "OFF") return "EUse HEX, HEX ON or HEX OFF";
+        if (!prior.empty() && prior != "HEX") {
+            if (option == "OFF") return "V" + string(prior);
+            return "ERESET the line filter before HEX ON";
+        }
+        return option == "OFF" || (option.empty() && prior == "HEX") ? "R" : "VHEX";
+    }
+    if (prior == "HEX" && op != "RESET") return "EUse HEX OFF first";
     bool find = op == "F" || op == "FIND";
     bool exclude = op == "X" || op == "EXCLUDE";
     bool show = op == "SHOW";
@@ -268,11 +319,29 @@ const char *line_filter_macro(const char *request, const char *text, const char 
     return result.c_str();
 }
 
+const char *hex_edit(const char *text, int row, int column, int digit) {
+    static thread_local string result;
+    result = hexDigit(text,row,column,digit >= 0 && digit < 128 ? char(digit) : 0);
+    return result.c_str();
+}
+
 const char *line_preview(const char *text, const char *mask) {
     static thread_local string result;
     result.clear();
     auto lines = records(text);
     string_view visibility(mask);
+    if (visibility == "HEX") {
+        for (const auto &line : lines) {
+            if (!result.empty()) result += '\n';
+            for (unsigned char ch : line.body)
+                result += ch < 32 || ch == 127 ? '.' : char(ch);
+            for (int shift : {4,0}) {
+                result += '\n';
+                for (unsigned char ch : line.body) result += hexDigits[(ch >> shift) & 15];
+            }
+        }
+        return result.c_str();
+    }
     if (lines.size() != visibility.size()) return "";
     for (size_t i = 0; i < lines.size();) {
         if (i) result += '\n';

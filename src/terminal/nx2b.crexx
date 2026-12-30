@@ -42,10 +42,13 @@ main: procedure = .int expose ring total current serial path savedPath original 
   mask = ""
   preview = ""
   pstarts = .int[]
+  hexcol = 1
+  hexscroll = 0
   prow = 1
   ptop = 1
   pmark = 0
   pcount = 1
+  refreshHex = 0
   refreshPreview = 0
   viewport = .int[]
   markedFile = 0
@@ -204,11 +207,17 @@ main: procedure = .int expose ring total current serial path savedPath original 
       refreshPreview = 0
       oldwidth = 0
       pmark = 0
-      prow = 1
-      ptop = 1
+      if refreshHex = 0 then do
+        prow = 1
+        hexcol = 1
+        hexscroll = 0
+        ptop = 1
+      end
+      refreshHex = 0
       if mask <> "" then do
         preview = nxnative..preview(buffer,mask)
         pcount = indexlines(preview,pstarts)
+        if mask = "HEX" & prow = 1 then prow = min(pcount,(row-1)*3+2)
       end
     end
     if termsize(handle,width,height) < 0 then leave
@@ -239,15 +248,24 @@ main: procedure = .int expose ring total current serial path savedPath original 
       else if engine = 1 then badge = "DSLSH..." badge
       else if engine < 0 then badge = "EPM fallback" badge
       if mask <> "" then badge = "Filtered - RESET to edit"
+      if mask = "HEX" then badge = "HEX Byte" hexcol
       header = " nx2 " || current || "/" || total || " " || title
       call paint frame,1,left(displaytext(header),max(0,width-length(badge)-1)) || right(badge,min(width-1,length(badge))),9+dirty
       if mask <> "" then do
         ptop = max(prow-page+1,min(ptop,prow))
+        if mask = "HEX" then do
+          hexcol = max(1,min(hexcol,pstarts[prow+1]-pstarts[prow]-1))
+          hexscroll = max(0,hexcol-width+1,min(hexscroll,hexcol-1))
+        end
         do pn = 1 to page
           pline = ptop+pn-1
           pslice = ""
           if pline <= pcount then pslice = substr(preview,pstarts[pline],pstarts[pline+1]-pstarts[pline]-1)
           pselected = pmark > 0 & pline >= min(prow,pmark) & pline <= max(prow,pmark)
+          if mask = "HEX" then do
+            pslice = substr(pslice,hexscroll+1)
+            pselected = pline = prow
+          end
           call paint frame,pn+1,left(displaytext(pslice),width-1),pselected
         end
       end
@@ -276,7 +294,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
       cursorX = cell-scroll+gutter+1
       if mask <> "" then do
         cursorY = prow-ptop+2
-        cursorX = 1
+        cursorX = hexcol-hexscroll
       end
       promptText = ""
       prefix = "===> "
@@ -380,7 +398,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
     oldpoint = caret
     keepMark = 0
     replyLines = ""
-    useFilter = wordpos(op,"all x exclude show reset f find del delete mark copy") > 0
+    useFilter = wordpos(op,"hex all x exclude show reset f find del delete mark copy") > 0
     if op = "c" | op = "change" then useFilter = recordchange(param,mask)
     if useFilter then do
       filterFirst = lo
@@ -399,6 +417,10 @@ main: procedure = .int expose ring total current serial path savedPath original 
         if lower(word(filterRequest,1)) = "mark" & wordpos(lower(word(filterRequest,2)),"delete copy") > 0 & pmark = 0 then replyLines = "ENo marked lines"
       end
       if replyLines = "" then replyLines = nxnative..linefilter(filterRequest,buffer,mask,filterFirst,filterLast)
+    end
+    if mask = "HEX" & addition <> "" & op = "" then do
+      replyLines = "EEnter one hex digit"
+      if length(addition) = 1 then replyLines = nxnative..hexdigit(buffer,prow,hexcol,addition)
     end
     if left(replyLines,1) = "L" then do
       param = substr(replyLines,2)
@@ -420,7 +442,12 @@ main: procedure = .int expose ring total current serial path savedPath original 
           if action = "V" then mask = payload
           if action = "D" | action = "T" then do
             buffer = payload
-            caret = 1
+            if mask = "HEX" then do
+              refreshHex = 1
+              hexcol = hexcol+1
+              caret = starts[(prow-1) <idiv> 3+1]
+            end
+            else caret = 1
           end
           mark = ""
           refreshPreview = 1
@@ -428,6 +455,10 @@ main: procedure = .int expose ring total current serial path savedPath original 
       end
       when mask <> "" & wordpos(op,"next n next_file prev p previous previous_file q quit close q! file save s help cmdtext macro undo redo") = 0 then do
         select
+          when mask = "HEX" & key = "Left" then hexcol = max(1,hexcol-1)
+          when mask = "HEX" & key = "Right" then hexcol = hexcol+1
+          when mask = "HEX" & key = "Home" then hexcol = 1
+          when mask = "HEX" & key = "End" then hexcol = pstarts[prow+1]-pstarts[prow]-1
           when op = "top" then prow = 1
           when op = "bottom" then prow = pcount
           when op = "mark" & lower(param) = "clear" then pmark = 0
@@ -436,6 +467,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
           when key = "Down" then prow = min(pcount,prow+1)
           when key = "PageUp" then prow = max(1,prow-page)
           when key = "PageDown" then prow = min(pcount,prow+page)
+          when mask = "HEX" then notice = "HEX OFF to edit text"
           otherwise notice = "RESET to edit"
         end
       end
