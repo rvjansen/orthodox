@@ -269,7 +269,6 @@ private final class XDocument {
                     path = projectRoot+"/"+dir+"/"+file
                     if fm.fileExists(atPath:path) { break }
                 }
-                path = resolved
             }
         }
         guard path.lowercased().hasSuffix(".x") || path.hasSuffix(".crexx"), fm.isReadableFile(atPath:path) else {
