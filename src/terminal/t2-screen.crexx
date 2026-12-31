@@ -1,0 +1,98 @@
+/* Map IBM colour names to ANSI foreground/background codes. */
+tcolour: procedure = .string
+  arg area = .string, fallback = .string
+  value = upper(tsetting("COLOUR " || area,""))
+  k = wordpos("ON",value)
+  if k < 2 then return fallback
+  palette = "BLACK RED GREEN BROWN BLUE MAGENTA TURQUOISE WHITE"
+  fg = wordpos(word(value,k-1),palette)-1
+  bg = wordpos(word(value,k+1),palette)-1
+  bright = word(value,1) = "BRIGHT"
+  if word(value,k-1) = "YELLOW" then do
+    fg = 3
+    bright = 1
+  end
+  if min(fg,bg) < 0 then return fallback
+  return (30+fg+bright*60) || ";" || (40+bg)
+
+tstyle: procedure = .string
+  arg code = .string
+  return '1b'x || "[0;" || code || "m"
+
+tscreen: procedure = .int expose handle width height page top scroll row col count starts names current total marked first last editing cp cmd notice ins margin painted styles helpPage pending needle
+  arg doc = .int, text = .string, dirty = .int, resize = .int
+  frame = beginframe(resize)
+  if width < 24 | height < 6 then do
+    call paint frame,1,left("Resize terminal",max(0,width-1)),0
+    return present(handle,frame,1,1)
+  end
+  top = max(0,row-page+1,min(top,row))
+  scroll = max(0,col-width,min(scroll,col-1))
+  cy = row-top+1
+  cx = col-scroll
+  do y = 1 to page
+    ln = top+y-1
+    style = styles[1]
+    slice = ""
+    if helpPage > 0 then do
+      idx = (helpPage-1)*page+y
+      select
+        when idx = 1 then slice = "T2   Tiny editor    Esc returns   PgUp/PgDn scroll"
+        when idx = 2 then slice = "Esc command/data    Ins replace/insert    F12 focus"
+        when idx = 3 then slice = "F2 save   F3 quit   F4 save if changed and close"
+        when idx = 4 then slice = "F7 name   F8 edit   F9 undo line   F10/F11 next/prev"
+        when idx = 5 then slice = "E file   S file   F file   N name   Q   Q ALL"
+        when idx = 6 then slice = "/text/c    L !text!m    Alt-F repeat    GOTO n"
+        when idx = 7 then slice = "C/old/new/   Y yes N no G go L last Q quit   * all"
+        when idx = 8 then slice = "Alt-L mark endpoints   Alt-U clear   Alt-D delete"
+        when idx = 9 then slice = "Alt-C copy   Alt-M move after line   Shift-F7/F8 shift"
+        when idx = 10 then slice = "GET file   PUT file   APPEND file   MARGIN n"
+        when idx = 11 then slice = "Alt-S split  Alt-J join  Alt-R repeat  Alt-T truncate"
+        when idx = 12 then slice = "Alt-A adjust  Alt-1..9 draw  Alt-- horizontal  Alt-= vertical"
+        when idx = 13 then slice = "Use key function names as commands, e.g. SET MARK"
+        otherwise nop
+      end
+    end
+    else if ln = 0 | ln = count+1 then do
+      label = " Top of File "
+      if ln > count then label = " End of File "
+      slice = center(label,width,"-")
+      style = styles[3]
+    end
+    else if ln <= count then do
+      if marked = doc & ln >= first & ln <= last then style = styles[2]
+      n = max(0,min(width,starts[ln+1]-starts[ln]-1-scroll))
+      if n > 0 then slice = substr(text,starts[ln]+scroll,n)
+    end
+    shadow = (editing | pending) & y = cy & helpPage = 0
+    token = style || ":" || shadow || ":" || slice
+    if resize | painted[y] \== token | shadow then do
+      painted[y] = token
+      line = left(displaytext(slice),width)
+      if shadow then do
+        extent = 1
+        if pending then extent = min(width-cx+1,length(needle))
+        line = left(line,cx-1) || styles[4] || substr(line,cx,extent) || style || substr(line,cx+extent)
+      end
+      call paint frame,y,style || line,0
+    end
+  end
+  skip = max(0,cp-width+4)
+  if editing then do
+    cy = height-2
+    cx = 4+cp-skip
+  end
+  call paint frame,height-2,styles[5] || "==> " || left(displaytext(substr(cmd,skip+1)),width-4),0
+  title = names[doc]
+  if title = "" then title = "Untitled"
+  if dirty then title = "*" || title
+  mode = "Replace"
+  if ins then mode = "Insert"
+  info = current || "/" || total "Line" row "Col" col mode
+  if margin > 0 then info = info "M" margin
+  title = "T2 " || displaytext(title)
+  call paint frame,height-1,styles[6] || left(title,max(0,width-length(info)-1)) || " " || right(info,min(width-1,length(info))),0
+  footer = styles[7] || left(displaytext(tsetting("SET HELP LINE","F1 Help  F2 Save  F3 Quit  F4 File  F7 Name  F8 Edit  F9 Undo  F10 Next")),width-1)
+  if notice <> "" then footer = styles[8] || left(displaytext(notice),width-1)
+  call paint frame,height,footer || '1b'x || "[0m",0
+  return present(handle,frame,cy,cx)

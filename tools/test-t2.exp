@@ -1,0 +1,169 @@
+# Run the real VM in a PTY. Compare saved bytes, including CRLF and final LF.
+set timeout 6
+set stty_init "rows 16 columns 84"
+set env(TERM) xterm-256color
+set env(T2_PROFILE) ""
+set dir [exec mktemp -d build/t2-test.XXXXXX 2>@1]
+set one "$dir/one file"
+set two "$dir/two"
+log_user 0
+proc writefile {path data} {
+    set f [open $path w]
+    fconfigure $f -encoding utf-8 -translation binary
+    puts -nonewline $f [encoding convertto utf-8 $data]
+    close $f
+}
+proc checkfile {path expected} {
+    set f [open $path r]
+    fconfigure $f -translation binary
+    set actual [encoding convertfrom utf-8 [read $f]]
+    close $f
+    if {$actual ne $expected} {error "$path expected <$expected>, got <$actual>"}
+}
+proc see {pattern} {
+    expect {
+        -exact $pattern {return}
+        -exact "PANIC" {error "VM panic waiting for $pattern"}
+        timeout {error "Timeout waiting for $pattern"}
+        eof {error "Unexpected exit waiting for $pattern"}
+    }
+}
+proc finish {} {
+    expect {
+        eof {}
+        timeout {error "T2 did not exit"}
+    }
+    if {[lrange [wait] 2 end] ne {0 0}} {error "T2 exited abnormally"}
+}
+writefile $one "One hit\r\nTwo hit\r\nhit\r\n"
+writefile $two "target"
+spawn build/t2 $one $two
+see "Top of File"
+see "1/2 Line 1 Col 1 Replace"
+send -- "/two/c\r"
+see "Found"
+send -- "1\rc/hit/yes/\r"
+see "Yes/No/Go/Last/Quit?"
+send -- "n"
+see "Yes/No/Go/Last/Quit?"
+send -- "y"
+see "Yes/No/Go/Last/Quit?"
+send -- "l"
+see "Changed"
+send -- "\033OQ"
+see "Saved"
+checkfile $one "One hit\r\nTwo yes\r\nyes\r\n"
+send -- "1\r\033l"
+see "Marked 1 to 1"
+send -- "2\r\033l"
+see "Marked 1 to 2"
+send -- "\033\[21~"
+see "2/2 Line 1"
+send -- "\033c\033OQ"
+see "Saved"
+checkfile $two "target\nOne hit\nTwo yes"
+send -- "\033OR\033OR"
+finish
+
+spawn build/t2
+see "Untitled"
+send -- "\033"
+see "\033\[2;1H"
+send -- "abc"
+see "Col 4 Replace"
+send -- "\033\[20~"
+see "Col 1 Replace"
+send -- "\033\[2~"
+see "Col 1 Insert"
+send -- "\033\[200~hello world\r\nnext\033\[201~"
+see "Line 2 Col 5"
+send -- "\033"
+see "\033\[14;5H"
+send -- "save $dir/new file\r"
+see "Saved"
+checkfile "$dir/new file" "hello world\nnext"
+send -- "q\r"
+finish
+
+writefile "$dir/test.def" "key f6 = insert toggle\r\nset exact match = off\r\n"
+spawn build/t2 --profile "$dir/test.def" $one
+see "F1 Help"
+send -- "\033\[17~"
+see "Col 1 Insert"
+send -- "/ONE\r"
+see "Found"
+send -- "c/yes/x/*\r"
+see "Changed"
+writefile $one "external"
+send -- "\033OQ"
+see "File changed on disk"
+send -- "\033OR"
+see "Throw away changes?"
+send -- "y"
+finish
+checkfile $one "external"
+# Command history, mark-limited replacement, movement and transfers.
+writefile $one "alpha\nbeta\ngamma"
+writefile $two "target"
+spawn build/t2 $one $two
+see "F1 Help"
+send -- "\033OP"
+see "Tiny editor"
+send -- "\033"
+see "Top of File"
+send -- "2\rset mark\r"
+see "Marked 2 to 2"
+send -- "c/a/A/*m\r"
+see "Changed"
+send -- "put $dir/selection\rappend $dir/selection\rversion\r"
+see "T2 0.1"
+checkfile "$dir/selection" "betA\nbetA\n"
+send -- "\033\[A"
+see "==> version"
+send -- "\r\033\[21~move mark\r\033OQ"
+see "Saved"
+checkfile $two "target\nbetA"
+send -- "\033\[23~\033OQ"
+see "Saved"
+checkfile $one "alpha\ngamma"
+send -- "1\rget $dir/selection\r\033OQ"
+see "Saved"
+checkfile $one "alpha\nbetA\nbetA\ngamma"
+send -- "print $dir/output\rversion\r"
+see "T2 0.1"
+checkfile "$dir/output" "alpha\nbetA\nbetA\ngamma"
+send -- "q all\r"
+see "Throw away changes?"
+send -- "y"
+finish
+
+writefile "$dir/settings" "set help line =\n  \"Hello \"\n  \"T2\"\nset insert toggle = insert\nset tab expand = on\nset tab spacing = 4\n"
+writefile $one "a\tb"
+spawn build/t2 --profile "$dir/settings" $one
+see "Hello T2"
+send -- "\033"
+see "\033\[2;1H"
+send -- "\0337\033-\0339"
+see "┌─┐"
+send -- "\033OS"
+finish
+checkfile $one "┌─┐a   b"
+
+spawn build/t2
+see "Untitled"
+send -- ".echo smoke\r"
+see "Shell returned 0"
+send -- "margin 6\rinsert\r"
+see "Col 1 Insert"
+send -- "\033"
+see "\033\[2;1H"
+send -- "one two"
+see "Line 2 Col 4"
+send -- "\033"
+see "\033\[14;5H"
+send -- "file $dir/wrapped\r"
+finish
+checkfile "$dir/wrapped" "one\ntwo"
+
+file delete -force $dir
+puts "T2 terminal tests passed"

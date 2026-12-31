@@ -1,0 +1,79 @@
+/* Search ranges are half-open offsets. Keep the pending match across
+   frames so each decision can be made with the matched line visible. */
+tfind: procedure = .string expose docs points marked first last needle replacement locateSpec exact matchEnd pending restricted sensitive
+  arg doc = .int, spec = .string, change = .int, answer = .string
+  text = docs[doc]
+  scan = points[doc]
+  all = 0
+  changed = 0
+  pending = 0
+  if answer = "R" & spec = "" then return "No previous search"
+  if answer = "" | answer = "R" then do
+    delim = left(spec,1)
+    if spec = "" then return "Missing target"
+    cut = pos(delim,spec,2)
+    if cut = 0 then cut = length(spec)+1
+    target = substr(spec,2,cut-2)
+    if target == "" then return "Missing target"
+    if change then do
+      if cut > length(spec) then return "Missing replacement"
+      stop = pos(delim,spec,cut+1)
+      if stop = 0 then stop = length(spec)+1
+      replacement = substr(spec,cut+1,stop-cut-1)
+      cut = stop
+    end
+    opts = upper(strip(substr(spec,cut+1)))
+    if change then do
+      if verify(opts,"M*") > 0 then return "Use M or *"
+    end
+    else if verify(opts,"MCE") > 0 then return "Use M, C or E"
+    restricted = pos("M",opts) > 0
+    sensitive = change | pos("E",opts) > 0 | (exact & pos("C",opts) = 0)
+    all = pos("*",opts) > 0
+    if change = 0 then locateSpec = spec
+    needle = target
+  end
+  if needle == "" then return "No previous search"
+  if restricted & marked <> doc then return "No mark in this file"
+  if answer = "" | answer = "R" then do
+    if answer = "R" then scan = scan+1
+    matchEnd = length(text)+1
+    if restricted then do
+      scan = max(scan,tstart(text,first))
+      matchEnd = tstart(text,last+1)
+    end
+  end
+  else do
+    if answer = "Q" then return "Change stopped"
+    if answer = "N" then scan = scan+length(needle)
+    else do
+      text = insert(replacement,delstr(text,scan,length(needle)),scan-1)
+      docs[doc] = text
+      matchEnd = matchEnd+length(replacement)-length(needle)
+      scan = scan+length(replacement)
+      changed = 1
+      if answer = "L" then return "Changed"
+      all = answer = "G"
+    end
+  end
+  if scan >= matchEnd then return "End of search"
+  hay = text
+  query = needle
+  if sensitive = 0 then do
+    hay = upper(text)
+    query = upper(needle)
+  end
+  hit = pos(query,hay,scan)
+  if hit = 0 | hit+length(query) > matchEnd then do
+    if changed then return "Changed"
+    return "Not found"
+  end
+  points[doc] = hit
+  if change = 0 then return "Found"
+  if all then do
+    portion = substr(text,hit,matchEnd-hit)
+    docs[doc] = left(text,hit-1) || changestr(needle,portion,replacement) || substr(text,matchEnd)
+    return "Changed"
+  end
+  pending = 1
+  return "Yes/No/Go/Last/Quit?"

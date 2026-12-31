@@ -3,9 +3,9 @@
 Before the demise of OS/2 at the workplace forced me to go to Emacs
 for all Personal Computer editing, I used the E3, T2, X2 and EPM editors.
 
-This repository contains cross-platform versions of EPM and X2, built on
+This repository contains cross-platform versions of EPM, X2 and T2, built on
 a [crexx](https://github.com/adesutherland/CREXX) core with a native GUI
-for EPM and crxcurses for X2. I did some good work on them in the day (the nineties)
+for EPM, crxcurses for X2 and rxconsole for T2. I did some good work on them in the day (the nineties)
 and I am happy to have them available again.
 
 These are reverse engineered versions written in Rexx, but I want to
@@ -29,6 +29,13 @@ undo, file panels and highlighting. Each command runs in a fresh cREXX VM.
 
 ![nepm on macOS editing its own nepm.rexx command processor with EPM syntax colours](docs/screenshots/nepm-macos.png)
 
+## T2
+
+A small terminal editor inspired by Tim Baldwin’s T 2.20 for DOS and OS/2.
+Build with `ninja t2` or `make t2` and run `./build/t2 README.md`. Press Esc
+to switch between the command line and the document, F1 for help and F3 to
+quit. See the [T2 guide](doc/t2.md) for keys, profiles and Windows builds.
+
 ## Build
 
 For the terminal editor, see [Linux](#building-nx2-on-linux) or
@@ -38,7 +45,7 @@ The original graphical nepm app uses macOS AppKit. See the
 
 Install the Xcode command line tools, Ninja 1.10 or later and CMake. Put
 a matching set of cREXX `rxc`, `rxas`, `rxvm` and `rxforge` tools on PATH.
-Both editors use the cREXX headers and libraries described in the
+nx2 and nepm use the cREXX headers and libraries described in the
 [terminal build notes](#building-nx2). Terminal tests use Expect.
 From the project directory run
 
@@ -50,11 +57,13 @@ open -n build/nepm.app
 
 | Ninja command | Product or check |
 | --- | --- |
-| `ninja` | Both editors and their shared runtime components |
+| `ninja` | All three editors and their shared runtime components |
 | `ninja nepm` | Build and ad hoc sign `build/nepm.app` |
 | `ninja nx2` | Build `build/nx2` and `build/nx2b` without Swift |
 | `ninja nx2b-console` | Build the single-file rxconsole fallback |
-| `ninja test` | Run both product test suites |
+| `ninja t2` | Build T2 with the standard rxconsole and rxfs providers |
+| `ninja test-t2` | Exercise T2 in a pseudo-terminal |
+| `ninja test` | Run all three editor test suites |
 | `ninja smoke` | Run the standalone AppKit document smoke test |
 | `ninja -t clean` | Remove Ninja outputs. Local compiler and CMake caches can remain. |
 

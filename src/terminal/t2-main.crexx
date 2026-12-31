@@ -1,0 +1,422 @@
+/* Commands and keys converge on the same editor functions. */
+tcommand: procedure = .string expose current total ring docs points names marked first last margin confirm focus editing cmd cp helpPage
+  arg request = .string, doc = .int, row = .int, count = .int, dirty = .int, expose action = .string
+  request = strip(request)
+  number = 0
+  err = ""
+  op = upper(word(request,1))
+  param = strip(substr(request,length(op)+1))
+  action = ""
+  if left(request,1) = "." then do
+    param = strip(substr(request,2))
+    op = "DOS"
+  end
+  if wordpos(op,"E EDIT T F FILE S SAVE N NAME GET PUT APPEND PRINT") > 0 then do
+    if left(param,1) = '"' & right(param,1) = '"' then param = strip(param,"B",'"')
+  end
+  if left(op,1) = "/" then do
+    param = request
+    op = "L"
+  end
+  if (left(op,1) = "C" | left(op,1) = "L") & length(op) > 1 & pos(substr(op,2,1),"ABCDEFGHIJKLMNOPQRSTUVWXYZ") = 0 then do
+    param = substr(request,2)
+    op = left(op,1)
+  end
+  if tnum(op,-1) >= 0 then do
+    param = op
+    op = "GOTO"
+  end
+  select
+    when request = "" then editing = 0
+    when op = "VERSION" then return "T2 0.1 - cREXX tiny editor"
+    when op = "HELP" then helpPage = 1
+    when op = "DOS" then action = "DOS " || param
+    when op = "PRINT" then return tprint(doc,param)
+    when op = "E" | op = "T" | op = "EDIT" then do
+      if param <> "" then return topen(param)
+      action = "NEXT FILE"
+    end
+    when op = "NEW" then return topen("")
+    when op = "NAME" | op = "N" then do
+      if param <> "" then do
+        param = rxfs..abspath(homepath(param))
+        do i = 1 to total
+          if ring[i] <> doc & names[ring[i]] == param then return "Already open"
+        end
+      end
+      names[doc] = param
+    end
+    when op = "GOTO" then do
+      number = tnum(param,-1)
+      if number < 0 then return "Expected line number"
+      points[doc] = tstart(docs[doc],min(count,max(1,number)))
+      focus = 1
+    end
+    when op = "M" | op = "MARGIN" then do
+      number = tnum(param,-1)
+      if number < 0 then return "Expected margin column"
+      margin = number
+    end
+    when op = "L" | op = "LOCATE" | op = "CHANGE" | op = "C" then do
+      focus = 1
+      return tfind(doc,param,op = "C" | op = "CHANGE","")
+    end
+    when op = "GET" | op = "PUT" | op = "APPEND" then do
+      err = ttransfer(op,param,doc,row)
+      if err = "" & op = "GET" & marked = doc then marked = 0
+      return err
+    end
+    when op = "S" | op = "SAVE" | op = "F" | op = "FILE" | upper(request) = "SAFE FILE" then do
+      if op <> "SAFE" | dirty then do
+        if op = "SAFE" then param = ""
+        err = twrite(doc,docs[doc],param)
+        if err <> "" then return err
+      end
+      if op = "S" | op = "SAVE" then return "Saved"
+      action = "CLOSE"
+    end
+    when op = "Q" | op = "QUIT" then do
+      if upper(param) = "ALL" then confirm = 2
+      else if param <> "" then return "Use QUIT or QUIT ALL"
+      else if dirty then confirm = 1
+      else action = "CLOSE"
+      if confirm > 0 then return "Throw away changes? (y/n)"
+    end
+    when upper(request) = "NEXT FILE" | upper(request) = "PREVIOUS FILE" then action = upper(request)
+    when op = "INSERT" & param = "" then action = "INSERT TOGGLE"
+    otherwise action = upper(request)
+  end
+  return ""
+
+main: procedure = .int expose config ring total current serial names disk saved existed endings docs points marked first last handle width height page top scroll row col count starts editing cp cmd notice ins margin painted styles helpPage pending needle replacement locateSpec exact matchEnd restricted sensitive confirm focus
+  arg argv = .string[]
+  config = ""
+  profile = getenv("T2_PROFILE")
+  if profile <> "" then do
+    config = tconfig(homepath(profile))
+    if config = "" then do
+      say "Cannot read T2 profile" profile
+      return 1
+    end
+  end
+  ring = .int[]
+  names = .string[]
+  disk = .string[]
+  saved = .string[]
+  existed = .int[]
+  endings = .string[]
+  docs = .string[]
+  points = .int[]
+  starts = .int[]
+  painted = .string[]
+  styles = .string[]
+  history = .string[]
+  current = .int
+  total = .int
+  serial = .int
+  marked = .int
+  first = .int
+  last = .int
+  width = .int
+  height = .int
+  page = .int
+  top = .int
+  scroll = .int
+  row = .int
+  col = .int
+  count = .int
+  helpPage = .int
+  confirm = .int
+  pending = .int
+  focus = .int
+  sensitive = .int
+  restricted = .int
+  matchEnd = .int
+  locateSpec = ""
+  needle = ""
+  replacement = ""
+  notice = ""
+  cmd = ""
+  cp = 1
+  editing = upper(tsetting("SET COMMAND TOGGLE","COMMAND")) = "COMMAND"
+  ins = upper(tsetting("SET INSERT TOGGLE","REPLACE")) = "INSERT"
+  exact = upper(tsetting("SET EXACT MATCH","ON")) = "ON"
+  autoindent = upper(tsetting("SET AUTOMATIC INDENT","ON")) = "ON"
+  recall = upper(tsetting("SET COMMAND RECALL","ON")) = "ON"
+  tabstop = max(1,min(256,tnum(tsetting("SET TAB SPACING","8"),8)))
+  focusline = max(1,tnum(tsetting("SET FOCUS LINE","2"),2))
+  margin = tnum(tsetting("SET RIGHT MARGIN","0"),0)
+  styles[1] = tstyle(tcolour("DATA LINES","97;44"))
+  styles[2] = tstyle(tcolour("MARK LINES","97;43"))
+  styles[3] = tstyle(tcolour("SHOW LINES","96;44"))
+  styles[4] = tstyle(tcolour("SHADOW CURSOR","30;47"))
+  styles[5] = tstyle(tcolour("COMMAND LINE","97;46"))
+  styles[6] = tstyle(tcolour("STATUS LINE","96;44"))
+  styles[7] = tstyle(tcolour("HELP LINE","97;44"))
+  styles[8] = tstyle(tcolour("MESSAGE LINE","93;44"))
+  do i = 1 to max(1,argv[0])
+    filename = ""
+    if argv[0] > 0 then filename = argv[i]
+    err = topen(filename)
+    if err <> "" then do
+      say filename err
+      return 1
+    end
+  end
+  current = 1
+  handle = termopen()
+  if handle < 0 then do
+    say "T2 needs an interactive terminal"
+    return 1
+  end
+  olddoc = 0
+  oldrow = 0
+  originalLine = ""
+  previous = ""
+  redraw = 1
+  modified = 0
+  j = 0
+  historySize = 0
+  hpos = 1
+  key = ""
+  addition = ""
+  action = ""
+  literal = 0
+  do while total > 0
+    doc = ring[current]
+    text = docs[doc]
+    p = max(1,min(points[doc],length(text)+1))
+    points[doc] = p
+    if doc <> olddoc then do
+      top = 0
+      scroll = 0
+      row = 1
+      oldrow = 0
+    end
+    if doc <> olddoc | text \== previous then do
+      count = 1
+      starts[1] = 1
+      do forever
+        nl = pos('0a'x,text,starts[count])
+        if nl = 0 then leave
+        count = count+1
+        starts[count] = nl+1
+      end
+      starts[count+1] = length(text)+2
+      previous = text
+      raw = text
+      if endings[doc] == '0d0a'x then raw = changestr('0a'x,text,'0d0a'x)
+      modified = raw \== disk[doc]
+    end
+    dirty = modified | names[doc] \== saved[doc]
+    olddoc = doc
+    row = min(row,count)
+    do while row > 1 & starts[row] > p
+      row = row-1
+    end
+    do while starts[row+1] <= p
+      row = row+1
+    end
+    a = starts[row]
+    z = starts[row+1]-1
+    col = p-a+1
+    line = substr(text,a,z-a)
+    if row <> oldrow then originalLine = line
+    oldrow = row
+    oldwidth = width
+    oldheight = height
+    if termsize(handle,width,height) < 0 then leave
+    page = max(1,height-3)
+    if focus then top = row-min(focusline,page)+1
+    focus = 0
+    if tscreen(doc,text,dirty,redraw | width <> oldwidth | height <> oldheight) < 0 then leave
+    redraw = 0
+    kind = tread(handle,key,addition)
+    if kind = 8 | (kind < 0 & kind > -5) then leave
+    if kind = 0 | kind = 5 | kind = 6 then iterate
+    if kind = 4 then do
+      redraw = 1
+      iterate
+    end
+    if kind = -5 then do
+      notice = "Paste too large"
+      iterate
+    end
+    if pos('00'x,addition) > 0 then do
+      notice = "Cannot insert NUL"
+      iterate
+    end
+    action = tbind(key)
+    if addition == "" then addition = tbox(key,action)
+    if helpPage > 0 then do
+      if key = "PGDN" & helpPage*page < 13 then helpPage = helpPage+1
+      else if key = "PGUP" then helpPage = max(1,helpPage-1)
+      else helpPage = 0
+      iterate
+    end
+    if pending then do
+      answer = upper(addition)
+      if key = "ESC" then answer = "Q"
+      if length(answer) = 1 & wordpos(answer,"Y N G L Q") > 0 then do
+        notice = tfind(doc,"",1,answer)
+        focus = 1
+      end
+      iterate
+    end
+    notice = ""
+    if confirm > 0 then do
+      if upper(addition) = "Y" then do
+        if confirm = 2 then leave
+        action = "CLOSE"
+      end
+      else action = ""
+      confirm = 0
+      addition = ""
+      if action = "" then iterate
+    end
+    if literal then do
+      literal = 0
+      if key = "ESC" then addition = '1b'x
+      if key = "TAB" then addition = '09'x
+      if left(key,2) = "C-" & length(key) = 3 then do
+        code = pos(right(key,1),"ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        if code > 0 then addition = d2c(code)
+      end
+      action = ""
+    end
+    request = ""
+    issue = 0
+    select
+      when action = "COMMAND TOGGLE" then do
+        editing = 1-editing
+        iterate
+      end
+      when action = "HELP" then do
+        helpPage = 1
+        iterate
+      end
+      when action = "NAME" | action = "EDIT" then do
+        editing = 1
+        cmd = action || " "
+        cp = length(cmd)+1
+        iterate
+      end
+      when action = "SAVE" | action = "SAFE FILE" | action = "QUIT" then do
+        request = action
+        issue = 1
+      end
+      when editing & action = "NEW LINE" then do
+        request = strip(cmd)
+        if recall & request <> "" then do
+          historySize = historySize+1
+          history[historySize] = request
+        end
+        hpos = historySize+1
+        cmd = ""
+        cp = 1
+        issue = 1
+      end
+      when editing & addition \== "" then do
+        if ins = 0 & cp <= length(cmd) then cmd = delstr(cmd,cp,min(length(cmd)-cp+1,length(addition)))
+        cmd = insert(changestr('0a'x,addition," "),cmd,cp-1)
+        cp = cp+length(addition)
+        iterate
+      end
+      when editing & (action = "UP" | action = "DOWN") then do
+        if action = "UP" then hpos = max(1,hpos-1)
+        else hpos = min(historySize+1,hpos+1)
+        cmd = ""
+        if hpos <= historySize then cmd = history[hpos]
+        cp = length(cmd)+1
+        iterate
+      end
+      when editing & (action = "LEFT" | action = "RIGHT" | action = "START OF LINE" | action = "END OF LINE" | action = "BACKSPACE" | action = "DELETE CHARACTER") then do
+        if action = "LEFT" then cp = max(1,cp-1)
+        if action = "RIGHT" then cp = min(length(cmd)+1,cp+1)
+        if action = "START OF LINE" then cp = 1
+        if action = "END OF LINE" then cp = length(cmd)+1
+        if action = "BACKSPACE" & cp > 1 then do
+          cp = cp-1
+          cmd = delstr(cmd,cp,1)
+        end
+        if action = "DELETE CHARACTER" & cp <= length(cmd) then cmd = delstr(cmd,cp,1)
+        iterate
+      end
+      otherwise nop
+    end
+    if issue then do
+      notice = tcommand(request,doc,row,count,dirty,action)
+      if action = "" then do
+        if notice = "Saved" then modified = 0
+        iterate
+      end
+    end
+    select
+      when action = "USER" | word(action,1) = "DOS" then do
+        shellcmd = strip(substr(action,4))
+        if action = "USER" then do
+          shellcmd = tsetting("SET USER COMMAND","DOS")
+          if upper(word(shellcmd,1)) = "DOS" then shellcmd = strip(substr(shellcmd,4))
+        end
+        if shellcmd = "" then shellcmd = getenv("SHELL")
+        if shellcmd = "" then shellcmd = getenv("COMSPEC")
+        if shellcmd = "" then notice = "No shell configured"
+        else do
+          ignored = termclose(handle)
+          address system shellcmd
+          notice = "Shell returned" rc
+          handle = termopen()
+          if handle < 0 then return 1
+          redraw = 1
+        end
+      end
+      when action = "CLOSE" then do
+        if marked = doc then marked = 0
+        docs[doc] = ""
+        disk[doc] = ""
+        do j = current to total-1
+          ring[j] = ring[j+1]
+        end
+        total = total-1
+        if current > total then current = 1
+      end
+      when action = "NEXT FILE" then current = 1+(current <mod> total)
+      when action = "PREVIOUS FILE" then current = 1+((current+total-2) <mod> total)
+      when action = "FOCUS" then focus = 1
+      when action = "INSERT TOGGLE" then ins = 1-ins
+      when action = "ESCAPE" then literal = 1
+      when action = "REPEAT FIND" then do
+        notice = tfind(doc,locateSpec,0,"R")
+        focus = 1
+      end
+      when action = "SET MARK" then do
+        if marked <> doc then do
+          first = row
+          last = row
+        end
+        else if row < first then first = row
+        else last = row
+        marked = doc
+        notice = "Marked" first "to" last
+      end
+      when action = "CLEAR MARK" then marked = 0
+      when action = "TOP OF MARK" | action = "END OF MARK" then do
+        if marked = 0 then notice = "No marked lines"
+        else do
+          do j = 1 to total
+            if ring[j] = marked then current = j
+          end
+          if action = "TOP OF MARK" then points[marked] = tstart(docs[marked],first)
+          else points[marked] = tstart(docs[marked],last)
+        end
+      end
+      when action = "MOVE MARK" | action = "COPY MARK" | action = "DELETE MARK" | action = "MARK LEFT" | action = "MARK RIGHT" then do
+        notice = tblock(action,doc,row)
+        oldrow = 0
+      end
+      otherwise do
+        notice = tedit(action,addition,kind,doc,text,p,row,a,z,line,originalLine,autoindent,tabstop)
+      end
+    end
+  end
+  return termclose(handle)

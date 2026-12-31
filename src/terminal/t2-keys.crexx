@@ -1,0 +1,149 @@
+/* Keep key names compatible with the KEY entries in TKEYS.DEF. */
+tkey: procedure = .string
+  arg event = .string, mods = .int
+  key = upper(event)
+  select
+    when key = "ESCAPE" then key = "ESC"
+    when key = "PAGEUP" then key = "PGUP"
+    when key = "PAGEDOWN" then key = "PGDN"
+    when key = "INSERT" then key = "INS"
+    when key = "DELETE" then key = "DEL"
+    otherwise nop
+  end
+  if mods <mod> 2 = 1 then key = "S-" || key
+  if mods <mod> 4 >= 2 then key = "A-" || key
+  if mods >= 4 then key = "C-" || key
+  return key
+
+tread: procedure = .int
+  arg handle = .int, expose key = .string, expose addition = .string
+  fields = .int[]
+  event = ""
+  kind = rxconsole..poll(handle,-1,fields,event)
+  key = ""
+  addition = ""
+  if kind = 1 then key = tkey(event,fields[5])
+  if kind = 2 | kind = 3 then addition = changestr('0d'x,changestr('0d0a'x,event,'0a'x),'0a'x)
+  if kind = 7 then key = "C-Q"
+  return kind
+
+tnum: procedure = .int
+  arg value = .string, fallback = .int
+  if length(value) > 8 | value = "" then return fallback
+  n = 0
+  do i = 1 to length(value)
+    digit = pos(substr(value,i,1),"0123456789")-1
+    if digit < 0 then return fallback
+    n = n*10+digit
+  end
+  return n
+
+tconfig: procedure = .string
+  arg filename = .string
+  raw = ""
+  text = ""
+  eol = ""
+  found = 0
+  error = loadfile(filename,raw,text,eol,found)
+  if error <> "" | found = 0 then return ""
+  config = '0a'x
+  continuation = ""
+  text = text || '0a'x
+  do while text <> ""
+    n = pos('0a'x,text)
+    entry = strip(left(text,n-1))
+    text = substr(text,n+1)
+    comment = pos("//",entry)
+    if comment > 0 then entry = strip(left(entry,comment-1))
+    if left(entry,1) = '"' & continuation <> "" then do
+      config = left(config,length(config)-1) || strip(entry,"B",'"') || '0a'x
+      iterate
+    end
+    continuation = ""
+    eq = pos("=",entry)
+    if upper(word(entry,2)) = "A-=" then eq = pos("=",entry,eq+1)
+    if eq < 2 | left(entry,1) = "*" then iterate
+    name = upper(space(left(entry,eq-1)))
+    if word(name,1) = "DEF" then name = "KEY " || subword(name,2)
+    if name = "SET HELP LINE" then continuation = name
+    value = strip(substr(entry,eq+1))
+    if left(value,1) = '"' then value = strip(value,"B",'"')
+    config = config || name || "=" || value || '0a'x
+  end
+  return config
+
+tsetting: procedure = .string expose config
+  arg name = .string, fallback = .string
+  token = '0a'x || name || "="
+  where = lastpos(token,config)
+  if where = 0 then return fallback
+  from = where+length(token)
+  return substr(config,from,pos('0a'x,config,from)-from)
+
+tbind: procedure = .string
+  arg key = .string
+  if key = "" then return ""
+  mapping = tsetting("KEY " || key,"")
+  if upper(word(mapping,1)) = "DOS" then return "DOS " || strip(substr(mapping,4))
+  if mapping <> "" then return upper(mapping)
+  select
+    when key = "F1" then return "HELP"
+    when key = "F2" | key = "C-S" then return "SAVE"
+    when key = "F3" | key = "C-Q" then return "QUIT"
+    when key = "F4" then return "SAFE FILE"
+    when key = "F5" then return "USER"
+    when key = "F7" then return "NAME"
+    when key = "F8" then return "EDIT"
+    when key = "F9" then return "UNDO"
+    when key = "F10" then return "NEXT FILE"
+    when key = "F11" then return "PREVIOUS FILE"
+    when key = "F12" then return "FOCUS"
+    when key = "ESC" then return "COMMAND TOGGLE"
+    when key = "INS" | key = "C-I" then return "INSERT TOGGLE"
+    when key = "DEL" then return "DELETE CHARACTER"
+    when key = "ENTER" then return "NEW LINE"
+    when key = "HOME" then return "START OF LINE"
+    when key = "END" then return "END OF LINE"
+    when key = "PGUP" then return "PAGE UP"
+    when key = "PGDN" then return "PAGE DOWN"
+    when key = "TAB" then return "NEXT TAB"
+    when key = "S-TAB" then return "PREVIOUS TAB"
+    when key = "C-HOME" then return "TOP OF FILE"
+    when key = "C-END" then return "END OF FILE"
+    when key = "C-PGUP" then return "TOP OF SCREEN"
+    when key = "C-PGDN" then return "END OF SCREEN"
+    when key = "C-LEFT" then return "PREVIOUS WORD"
+    when key = "C-RIGHT" then return "NEXT WORD"
+    when key = "C-ENTER" then return "INSERT LINE"
+    when key = "C-BACKSPACE" then return "DELETE LINE"
+    when key = "A-L" then return "SET MARK"
+    when key = "A-U" then return "CLEAR MARK"
+    when key = "A-M" then return "MOVE MARK"
+    when key = "A-C" then return "COPY MARK"
+    when key = "A-D" then return "DELETE MARK"
+    when key = "A-Y" then return "TOP OF MARK"
+    when key = "A-E" then return "END OF MARK"
+    when key = "A-T" then return "TRUNCATE LINE"
+    when key = "A-S" then return "SPLIT LINE"
+    when key = "A-J" then return "JOIN LINE"
+    when key = "A-R" then return "REPEAT LINE"
+    when key = "A-A" then return "ADJUST LINE"
+    when key = "A-F" then return "REPEAT FIND"
+    when key = "A-X" then return "ESCAPE"
+    when key = "S-F7" then return "MARK LEFT"
+    when key = "S-F8" then return "MARK RIGHT"
+    when key = "S-F1" then return "SCROLL LEFT"
+    when key = "S-F2" then return "SCROLL RIGHT"
+    when key = "S-F3" then return "SCROLL UP"
+    when key = "S-F4" then return "SCROLL DOWN"
+    otherwise return key
+  end
+
+tbox: procedure = .string
+  arg key = .string, action = .string
+  codes = "192 193 217 195 197 180 218 194 191 196 179"
+  n = 0
+  if word(action,1) = "ASCII" then n = wordpos(word(action,2),codes)
+  else if key = action & left(key,2) = "A-" then n = pos(substr(key,3),"123456789-=")
+  if n > 0 then return substr("└┴┘├┼┤┌┬┐─│",n,1)
+  return ""

@@ -51,7 +51,7 @@ restart: stop
 run: all
 	open -n build/nepm.app || $(MAKE) standalone
 
-test: all
+test: all test-t2
 	$(app)/MacOS/nepm --test
 
 smoke: all
@@ -120,7 +120,7 @@ build/nx2b_console.rxbin: src/terminal/console.crexx src/terminal/files.crexx sr
 	test -s $@ && touch -c $@
 
 ifeq ($(shell uname -s),Darwin)
-all: nx2
+all: nx2 t2
 forge_bin := $(dir $(realpath $(shell command -v rxc)))
 forge_inputs := $(addprefix $(forge_bin),rxforge librxstdlib_forge.a librxvml.a providers/rxfs.a)
 build/nx2: build/nx2b.rxbin src/terminal/macmain.c tools/forge-nx2.sh tools/crexx-paths.sh $(syntax_objects) $(forge_inputs) | build/nxdriver.rxbin build/nxhost
@@ -166,3 +166,15 @@ build/nepm-helper: gui/main.swift XHost.swift EPM.swift build/helper-keywords.o 
 .PHONY: dslsh
 dslsh:
 	sh tools/setup-dslsh.sh
+
+.PHONY: t2 test-t2
+t2: build/t2
+build/t2.rxbin: src/terminal/console.crexx src/terminal/files.crexx src/terminal/t2-files.crexx src/terminal/t2-keys.crexx src/terminal/t2-search.crexx src/terminal/t2-screen.crexx src/terminal/t2-edit.crexx src/terminal/t2-main.crexx
+	mkdir -p build
+	cat $^ > build/t2.crexx
+	cd build && rxc t2.crexx && rxas t2.rxas
+	test -s $@ && touch -c $@
+build/t2: src/terminal/t2.sh build/t2.rxbin
+	install -m 755 $< $@
+test-t2: t2
+	expect tools/test-t2.exp

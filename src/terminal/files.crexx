@@ -9,7 +9,7 @@ displaytext: procedure = .string
     code = c2d(ch)
     if code < 32 | (code >= 127 & code < 160) then ch = "."
     if code >= 768 & code <= 879 then ch = "?"
-    if code >= 4352 then ch = "?"
+    if code >= 4352 & (code < 9472 | code > 9599) then ch = "?"
     result = result || ch
   end
   return result

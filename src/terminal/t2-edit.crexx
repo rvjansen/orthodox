@@ -1,0 +1,141 @@
+/* Offsets are one-based; z points at the newline or one past EOF. */
+tedit: procedure = .string expose docs points starts count page top width scroll ins margin marked first last
+  arg action = .string, addition = .string, kind = .int, doc = .int, text = .string, p = .int, row = .int, a = .int, z = .int, line = .string, originalLine = .string, autoindent = .int, tabstop = .int
+  goal = row
+  split = 0
+  column = p-a
+  indent = ""
+  if autoindent then indent = left(line,length(line)-length(strip(line,"L")))
+  if action = "NEW LINE" then do
+    if ins then action = "INSERT LINE"
+    else action = "NEXT LINE"
+  end
+  select
+    when addition \== "" then do
+      if ins = 0 & kind <> 3 then text = delstr(text,p,min(z-p,length(addition)))
+      text = insert(addition,text,p-1)
+      p = p+length(addition)
+      if margin > 0 & p-a > margin & kind <> 3 then do
+        split = lastpos(" ",left(text,p-1))
+        if split >= a+length(indent) then do
+          text = insert('0a'x || indent,delstr(text,split,1),split-1)
+          p = p+length(indent)
+        end
+      end
+    end
+    when action = "LEFT" then p = max(1,p-1)
+    when action = "RIGHT" then p = min(length(text)+1,p+1)
+    when action = "START OF LINE" then p = a
+    when action = "END OF LINE" then p = z
+    when action = "TOP OF FILE" then p = 1
+    when action = "END OF FILE" then p = length(text)+1
+    when action = "NEXT TAB" then do
+      blanks = tabstop-(column <mod> tabstop)
+      if p+blanks > z then text = insert(copies(" ",p+blanks-z),text,z-1)
+      p = p+blanks
+    end
+    when action = "PREVIOUS TAB" then p = a+(max(0,column-1) <idiv> tabstop)*tabstop
+    when action = "NEXT WORD" then do
+      do while p < z & substr(text,p,1) \== " "
+        p = p+1
+      end
+      do while p < z & substr(text,p,1) = " "
+        p = p+1
+      end
+    end
+    when action = "PREVIOUS WORD" then do
+      do while p > a
+        if substr(text,p-1,1) \== " " then leave
+        p = p-1
+      end
+      do while p > a
+        if substr(text,p-1,1) = " " then leave
+        p = p-1
+      end
+    end
+    when action = "UP" then goal = row-1
+    when action = "DOWN" then goal = row+1
+    when action = "PAGE UP" then goal = row-page
+    when action = "PAGE DOWN" then goal = row+page
+    when action = "TOP OF SCREEN" then goal = max(1,top)
+    when action = "END OF SCREEN" then goal = top+page-1
+    when action = "SCROLL UP" then top = max(0,top-1)
+    when action = "SCROLL DOWN" then top = top+1
+    when action = "SCROLL LEFT" then do
+      scroll = max(0,scroll-8)
+      p = min(p,a+scroll+width-1)
+    end
+    when action = "SCROLL RIGHT" then do
+      scroll = scroll+8
+      p = min(z,max(p,a+scroll))
+    end
+    when action = "NEXT LINE" then do
+      if row < count then p = min(starts[row+1]+length(indent),starts[row+2]-1)
+    end
+    when action = "INSERT LINE" | action = "SPLIT LINE" then do
+      if action = "INSERT LINE" then p = z
+      text = insert('0a'x || indent,text,p-1)
+      p = p+1+length(indent)
+    end
+    when action = "BACKSPACE" then do
+      if p > 1 then do
+        p = p-1
+        text = delstr(text,p,1)
+      end
+    end
+    when action = "DELETE CHARACTER" then do
+      if p <= length(text) then text = delstr(text,p,1)
+    end
+    when action = "TRUNCATE LINE" then text = delstr(text,p,z-p)
+    when action = "DELETE LINE" then do
+      if row = count then a = max(1,a-1)
+      text = delstr(text,a,min(length(text)+1,z+1)-a)
+      p = a
+    end
+    when action = "REPEAT LINE" then do
+      text = insert('0a'x || line,text,z-1)
+      p = z+1
+    end
+    when action = "JOIN LINE" then do
+      if row < count then do
+        prefix = strip(left(text,z-1),"T")
+        text = prefix || " " || strip(substr(text,z+1),"L")
+        p = length(prefix)+1
+      end
+    end
+    when action = "UNDO" then do
+      text = insert(originalLine,delstr(text,a,z-a),a-1)
+      p = min(p,a+length(originalLine))
+    end
+    when action = "ADJUST LINE" then do
+      if margin = 0 then return "Set MARGIN first"
+      if length(line) > margin then do
+        split = lastpos(" ",left(line,margin+1))
+        if split <= length(indent) then return "No word break"
+        p = a+split-1
+        text = insert('0a'x || indent,delstr(text,p,1),p-1)
+      end
+      else if row < count then do
+        tail = substr(text,z+1,starts[row+2]-z-2)
+        do while words(tail) > 0
+          if length(line)+1+length(word(tail,1)) > margin then leave
+          line = line || " " || word(tail,1)
+          tail = subword(tail,2)
+        end
+        if tail <> "" then line = line || '0a'x || tail
+        text = left(text,a-1) || line || substr(text,starts[row+2]-1)
+      end
+    end
+    when action = "NOTHING" then nop
+    otherwise return "Unknown command or key:" action
+  end
+  if goal <> row then do
+    goal = max(1,min(count,goal))
+    p = min(starts[goal]+column,starts[goal+1]-1)
+  end
+  if marked = doc & text \== docs[doc] then do
+    if countstr('0a'x,text) <> count-1 then marked = 0
+  end
+  docs[doc] = text
+  points[doc] = p
+  return ""

@@ -1,4 +1,4 @@
-# Build both editors with "ninja", or select "ninja nepm" or "ninja nx2".
+# Build all editors with "ninja", or select nepm, nx2 or t2.
 ninja_required_version = 1.10
 builddir = build
 app = build/nepm.app/Contents
@@ -62,7 +62,7 @@ build $app/_CodeSignature/CodeResources | $app/MacOS/nepm: sign $obj/nepm $app/I
     $res/toolpath $res/projectpath $app/MacOS/nxhost
 build build/nepm.app: phony $app/_CodeSignature/CodeResources
 build nepm: phony build/nepm.app
-build all: phony nepm nx2
+build all: phony nepm nx2 t2
 default all
 
 rule check
@@ -73,7 +73,7 @@ build test-nx2: check nx2
   run = expect tools/test-nx2b.exp nx2
 build test-nepm: check nepm
   run = $app/MacOS/nepm --test
-build test: phony test-nx2 test-nepm
+build test: phony test-nx2 test-nepm test-t2
 build build/check: swift main.swift EPM.swift XHost.swift $obj/syntax.a | tools/compile-nepm.sh keywords.h Info.plist
   flags = -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Info.plist
 build smoke: check build/check build/nxhost build/toolpath build/projectpath build/nepm.rxbin build/upper.rxbin build/xhost.rxbin
@@ -113,3 +113,10 @@ rule classic_host
   description = Build isolated Classic macro host
 build build/nxhost: classic_host src/terminal/nxhost.c src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh | build/toolpath
 build $app/MacOS/nxhost: executable build/nxhost
+
+build build/t2.rxbin | build/t2.crexx build/t2.rxas: levelb_terminal src/terminal/console.crexx src/terminal/files.crexx src/terminal/t2-files.crexx src/terminal/t2-keys.crexx src/terminal/t2-search.crexx src/terminal/t2-screen.crexx src/terminal/t2-edit.crexx src/terminal/t2-main.crexx
+  name = t2
+build build/t2: executable src/terminal/t2.sh | build/t2.rxbin
+build t2: phony build/t2
+build test-t2: check t2
+  run = expect tools/test-t2.exp

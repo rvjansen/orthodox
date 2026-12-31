@@ -1,0 +1,164 @@
+/* T2 uses stable document IDs. The ring contains IDs, never file contents. */
+topen: procedure = .string expose ring total current serial names disk saved existed endings docs points
+  arg filename = .string
+  if filename <> "" then do
+    filename = rxfs..abspath(homepath(filename))
+    do i = 1 to total
+      if names[ring[i]] == filename then do
+        current = i
+        return ""
+      end
+    end
+  end
+  raw = ""
+  text = ""
+  eol = ""
+  found = 0
+  err = loadfile(filename,raw,text,eol,found)
+  if err <> "" then return err
+  if upper(tsetting("SET TAB EXPAND","OFF")) = "ON" & pos('09'x,text) > 0 then do
+    spacing = max(1,min(256,tnum(tsetting("SET TAB SPACING","8"),8)))
+    expanded = ""
+    start = 1
+    column = 0
+    do forever
+      tab = pos('09'x,text,start)
+      if tab = 0 then leave
+      piece = substr(text,start,tab-start)
+      newline = lastpos('0a'x,piece)
+      if newline > 0 then column = 0
+      column = column+length(piece)-newline
+      spaces = spacing-(column <mod> spacing)
+      expanded = expanded || piece || copies(" ",spaces)
+      column = column+spaces
+      start = tab+1
+    end
+    text = expanded || substr(text,start)
+  end
+  serial = serial+1
+  total = total+1
+  current = total
+  ring[current] = serial
+  names[serial] = filename
+  saved[serial] = filename
+  disk[serial] = raw
+  docs[serial] = text
+  points[serial] = 1
+  existed[serial] = found
+  endings[serial] = eol
+  return ""
+
+twrite: procedure = .string expose ring total names saved disk existed endings
+  arg doc = .int, text = .string, target = .string
+  if target = "" then target = names[doc]
+  else target = rxfs..abspath(homepath(target))
+  if target = "" then return "Use SAVE filename"
+  do i = 1 to total
+    if ring[i] <> doc & names[ring[i]] == target then return "Already open"
+  end
+  if endings[doc] == '0d0a'x then text = changestr('0a'x,text,'0d0a'x)
+  known = 0
+  if target == saved[doc] then known = existed[doc]
+  if known = 0 & rxfs..pathkind(target) <> 0 then return "Target already exists"
+  err = savefile(target,disk[doc],text,known)
+  if err <> "" then return err
+  disk[doc] = text
+  names[doc] = target
+  saved[doc] = target
+  existed[doc] = 1
+  return ""
+
+tstart: procedure = .int
+  arg text = .string, number = .int
+  at = 1
+  do i = 2 to number
+    at = pos('0a'x,text,at)+1
+    if at = 1 then return length(text)+1
+  end
+  return at
+
+/* A marked block includes its final separator when present. */
+tblock: procedure = .string expose docs points marked first last
+  arg action = .string, dest = .int, after = .int
+  if marked = 0 then return "No marked lines"
+  src = docs[marked]
+  a = tstart(src,first)
+  z = tstart(src,last+1)
+  chunk = substr(src,a,z-a)
+  if action = "MARK RIGHT" | action = "MARK LEFT" then do
+    out = ""
+    do while chunk \== ""
+      n = pos('0a'x,chunk)
+      if n = 0 then n = length(chunk)
+      piece = left(chunk,n)
+      chunk = substr(chunk,n+1)
+      if action = "MARK RIGHT" then piece = " " || piece
+      else if left(piece,1) = " " then piece = substr(piece,2)
+      out = out || piece
+    end
+    docs[marked] = insert(out,delstr(src,a,z-a),a-1)
+    return ""
+  end
+  if action = "MOVE MARK" & marked = dest & after >= first & after <= last then return "Destination inside mark"
+  if action = "DELETE MARK" | action = "MOVE MARK" then do
+    if right(chunk,1) \== '0a'x & a > 1 then a = a-1
+    docs[marked] = delstr(src,a,z-a)
+    points[marked] = min(a,length(docs[marked])+1)
+    if marked = dest & after > last then after = after-(last-first+1)
+  end
+  if action <> "DELETE MARK" then call tinsert dest,after,chunk
+  marked = 0
+  return ""
+
+tinsert: procedure = .void expose docs points
+  arg dest = .int, after = .int, chunk = .string
+  text = docs[dest]
+  at = tstart(text,after+1)
+  if at > length(text) & right(text,1) \== '0a'x then do
+    text = text || '0a'x
+    at = length(text)+1
+    if right(chunk,1) == '0a'x then chunk = left(chunk,length(chunk)-1)
+  end
+  else if right(chunk,1) \== '0a'x then chunk = chunk || '0a'x
+  docs[dest] = insert(chunk,text,at-1)
+  points[dest] = at
+  return
+
+ttransfer: procedure = .string expose docs names ring total marked first last
+  arg op = .string, filename = .string, dest = .int, after = .int
+  if filename = "" then return "Filename required"
+  target = rxfs..abspath(homepath(filename))
+  raw = ""
+  text = ""
+  eol = ""
+  found = 0
+  err = loadfile(target,raw,text,eol,found)
+  if err <> "" then return err
+  if op = "GET" then do
+    if found = 0 then return "File not found"
+    if text \== "" then call tinsert dest,after,text
+    return ""
+  end
+  if marked = 0 then return "No marked lines"
+  do i = 1 to total
+    if target == names[ring[i]] then return "Already open"
+  end
+  a = tstart(docs[marked],first)
+  chunk = substr(docs[marked],a,tstart(docs[marked],last+1)-a)
+  if right(chunk,1) \== '0a'x then chunk = chunk || '0a'x
+  if op = "APPEND" then do
+    if text \== "" & right(text,1) \== '0a'x then text = text || '0a'x
+    chunk = text || chunk
+  end
+  if eol == '0d0a'x then chunk = changestr('0a'x,chunk,eol)
+  return savefile(target,raw,chunk,found)
+
+/* Redirect PRINT to a named output file on modern hosts. */
+tprint: procedure = .string expose docs endings
+  arg doc = .int, filename = .string
+  if filename = "" then return "Use PRINT filename"
+  target = rxfs..abspath(homepath(filename))
+  if rxfs..pathkind(target) <> 0 then return "Target already exists"
+  text = docs[doc]
+  if endings[doc] == '0d0a'x then text = changestr('0a'x,text,'0d0a'x)
+  return savefile(target,"",text,0)
