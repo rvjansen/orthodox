@@ -1,5 +1,5 @@
 /* nepm command processor. The native host implements the editing primitives. */
-options levelb
+options levelg
 import rxfnsb
 parse arg request
 parse var request verb rest

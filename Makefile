@@ -99,15 +99,16 @@ endif
 nx2b: build/nx2b
 nx2b-console: build/nx2b-console
 
-build/curses-build/rxcurses.rxplugin: tools/build-crxcurses.sh tools/crexx-paths.sh
+build/curses-build/rxcurses.rxplugin: tools/build-crxcurses.sh tools/crexx-paths.sh tools/nx2-manifest.h
 	sh $<
 
-build/rxnxnative.rxplugin: src/terminal/nxnative.c src/terminal/filelist.h src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh keywords.h $(syntax_objects)
+build/rxnxnative.rxplugin: src/terminal/nxnative.c src/terminal/filelist.h src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh keywords.h $(syntax_objects) tools/nx2-manifest.h
 	sh tools/build-nxnative.sh
 	$(CXX) $(plugin_flags) build/nxnative.o $(syntax_objects) $(curses_lib) -o $@
 
 # rxas can leave identical bytecode older than a rebuilt plugin.
-build/nx2b.rxbin: src/terminal/curses.crexx src/terminal/files.crexx src/terminal/commands.crexx src/terminal/profile.crexx src/terminal/ring.crexx src/terminal/marks.crexx src/terminal/help.crexx src/terminal/xcommands.crexx src/terminal/nx2b.crexx build/curses-build/rxcurses.rxplugin build/rxnxnative.rxplugin
+build/nx2b.rxbin: src/terminal/curses.crexx src/terminal/files.crexx src/terminal/commands.crexx src/terminal/profile.crexx src/terminal/ring.crexx src/terminal/marks.crexx src/terminal/help.crexx src/terminal/xcommands.crexx src/terminal/nx2b.crexx build/curses-build/rxcurses.rxplugin build/rxnxnative.rxplugin tools/nx2-contracts.sh
+	sh tools/nx2-contracts.sh
 	cat $(filter %.crexx,$^) > build/nx2b.crexx
 	cd build && rxc -i "$$PWD/curses-build;$$PWD" nx2b.crexx && rxas nx2b.rxas
 	test -s $@ && touch -c $@

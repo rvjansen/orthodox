@@ -18,5 +18,5 @@ if [ ! -f "$source/rxpa/crexxpa.h" ] || [ ! -f "$build/generated/crexx_version.h
     echo "Set CREXX_SOURCE_DIR and CREXX_BUILD_DIR to the matching cREXX trees." >&2
     exit 1
 fi
-cmake -S "$src" -B build/curses-build -DCREXX_SOURCE_DIR="$source" -DCREXX_BUILD_DIR="$build"
+cmake -S "$src" -B build/curses-build -DCMAKE_C_FLAGS="-include $PWD/tools/nx2-manifest.h" -DCREXX_SOURCE_DIR="$source" -DCREXX_BUILD_DIR="$build"
 cmake --build build/curses-build --target curses

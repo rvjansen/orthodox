@@ -40,3 +40,28 @@ jobs:
           $exe = Get-ChildItem windows/bin -Recurse -Filter Nepm.exe | Select-Object -First 1
           $process = Start-Process $exe.FullName -ArgumentList "--smoke" -Wait -PassThru
           exit $process.ExitCode
+  crexx:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # Keep the SDK recipe and cache layout in sync with rvjansen/crx-simula.
+      - uses: actions/cache@v4
+        id: sdk
+        with:
+          path: |
+            crexx-build/bin
+            crexx-build/LICENSE
+          key: crexx-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/build-sdk.sh') }}
+      - name: Build crx-simula's pinned cREXX SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential cmake ninja-build llvm-18-dev zlib1g-dev libzstd-dev libssl-dev libedit-dev
+          bash .github/scripts/build-sdk.sh crexx-src crexx-build linux-x64
+      - name: Test nepm command processor
+        run: |
+          export CREXX_HOME="$PWD/crexx-build"
+          export PATH="$CREXX_HOME/bin:$PATH"
+          rxc nepm.rexx
+          rxas nepm.rxas
+          test "$(rxvm nepm.rxbin -a 'e My File')" = 'open My File'

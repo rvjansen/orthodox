@@ -84,18 +84,19 @@ rule crxcurses
   command = sh $in
   description = Build crxcurses against the active cREXX runtime
   restat = 1
-build build/curses-build/rxcurses.rxplugin: crxcurses tools/build-crxcurses.sh | tools/crexx-paths.sh
+build build/curses-build/rxcurses.rxplugin: crxcurses tools/build-crxcurses.sh | tools/crexx-paths.sh tools/nx2-manifest.h
 rule nxnative
   command = make build/rxnxnative.rxplugin
   restat = 1
-build build/rxnxnative.rxplugin: nxnative src/terminal/nxnative.c src/terminal/filelist.h src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh keywords.cpp line_filter.inc keywords.h dsl.c dsl.h Makefile always
+build build/rxnxnative.rxplugin: nxnative src/terminal/nxnative.c src/terminal/filelist.h src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh keywords.cpp line_filter.inc keywords.h dsl.c dsl.h Makefile always tools/nx2-manifest.h
 # rxas preserves the timestamp of identical bytecode. Record a successful
 # rebuild even when a newer native plugin leaves the bytecode unchanged.
 rule levelb_terminal
-  command = cat $in > build/$name.crexx && cd build && rxc $imports $name.crexx && rxas $name.rxas && test -s $name.rxbin && touch -c $name.rxas $name.rxbin
+  command = $prepare cat $in > build/$name.crexx && cd build && rxc $imports $name.crexx && rxas $name.rxas && test -s $name.rxbin && touch -c $name.rxas $name.rxbin
   description = Compile $name
-build build/nx2b.rxbin | build/nx2b.crexx build/nx2b.rxas: levelb_terminal src/terminal/curses.crexx src/terminal/files.crexx src/terminal/commands.crexx src/terminal/profile.crexx src/terminal/ring.crexx src/terminal/marks.crexx src/terminal/help.crexx src/terminal/xcommands.crexx src/terminal/nx2b.crexx | build/curses-build/rxcurses.rxplugin build/rxnxnative.rxplugin
+build build/nx2b.rxbin | build/nx2b.crexx build/nx2b.rxas: levelb_terminal src/terminal/curses.crexx src/terminal/files.crexx src/terminal/commands.crexx src/terminal/profile.crexx src/terminal/ring.crexx src/terminal/marks.crexx src/terminal/help.crexx src/terminal/xcommands.crexx src/terminal/nx2b.crexx | build/curses-build/rxcurses.rxplugin build/rxnxnative.rxplugin tools/nx2-contracts.sh
   name = nx2b
+  prepare = sh tools/nx2-contracts.sh &&
   imports = -i "$$PWD/curses-build;$$PWD"
 build build/nx2b_console.rxbin | build/nx2b_console.crexx build/nx2b_console.rxas: levelb_terminal src/terminal/console.crexx src/terminal/files.crexx src/terminal/console-main.crexx
   name = nx2b_console

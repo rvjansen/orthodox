@@ -5,14 +5,17 @@ set -eu
 out=build/forge
 mkdir -p "$out"
 curses=${CRXCURSES_SOURCE_DIR:-build/crxcurses-work}
-"$bin/rxforge" --emit-obj --package-symbol rxforge_pkg_nx2b -o "$out/editor.o" build/nx2b.rxbin
 # Without BUILD_DLL, crexxpa.h registers each provider at process startup.
 compile_provider() {
     "${CC:-cc}" -std=gnu99 -O2 -I. -I"$source/rxpa" -I"$build/generated" \
         -DPLUGIN_ID="$1" -c "$2" -o "$out/$1.o"
+    ar rcs "$out/$1.a" "$out/$1.o"
 }
 compile_provider rxcurses "$curses/rxcurses.c"
 compile_provider rxnxnative src/terminal/nxnative.c
+ln -sf ../curses-build/rxcurses.rxplugin "$out/rxcurses.rxplugin"
+ln -sf ../rxnxnative.rxplugin "$out/rxnxnative.rxplugin"
+"$bin/rxforge" --provider-path "$PWD/$out;$bin/providers" --emit-obj --package-symbol rxforge_pkg_nx2b -o "$out/editor.o" build/nx2b.rxbin
 "${CC:-cc}" -Wall -O2 -I"$source/interpreter" -c src/terminal/macmain.c -o "$out/main.o"
 "${CXX:-c++}" -o "$out/nx2" "$out/main.o" "$out/editor.o" "$out/rxcurses.o" \
     "$out/rxnxnative.o" "$@" -lncurses -lform -L"$bin" -lrxstdlib_forge \
