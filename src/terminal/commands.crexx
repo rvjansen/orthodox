@@ -16,10 +16,6 @@ lineat: procedure = .int
 
 prompt: procedure = .void expose cmd editing cp historyPos historySize
   arg initial = .string
-  editing = .int
-  cp = .int
-  historyPos = .int
-  historySize = .int
   cmd = initial
   editing = 1
   cp = length(cmd)+1
@@ -28,11 +24,6 @@ prompt: procedure = .void expose cmd editing cp historyPos historySize
 
 commandkey: procedure = .string expose cmd editing cp historyPos historySize history
   arg key = .string, addition = .string
-  editing = .int
-  cp = .int
-  historyPos = .int
-  historySize = .int
-  history = .string[]
   select
     when key = "Escape" then editing = 0
     when key = "Enter" then do

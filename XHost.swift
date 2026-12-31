@@ -261,14 +261,10 @@ private final class XDocument {
             args = String(spec.dropFirst(name.count+1))
             path = (name as NSString).expandingTildeInPath
             if !absolute(path) {
-                guard name.range(of:"^[A-Za-z0-9_]+(\\.[xX])?$",options:.regularExpression) != nil else {
-                    throw Failure("Use a macro name or absolute .x path")
+                guard let resolved = namedMacroPath(name) else {
+                    throw Failure("X macro not found: "+spec)
                 }
-                let file = (name as NSString).deletingPathExtension.lowercased()+".x"
-                for dir in ["xmacros","macros","orig/xmacros"] {
-                    path = projectRoot+"/"+dir+"/"+file
-                    if fm.fileExists(atPath:path) { break }
-                }
+                path = resolved
             }
         }
         guard path.lowercased().hasSuffix(".x") || path.hasSuffix(".crexx"), fm.isReadableFile(atPath:path) else {

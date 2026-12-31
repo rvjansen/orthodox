@@ -1,15 +1,6 @@
 /* Translate a selection into inclusive line and column bounds. A zero
    left edge denotes full lines. The live line mark follows the cursor. */
 markbounds: procedure = .void expose mark anchor finish caret count starts lo hi first last
-  anchor = .int
-  finish = .int
-  caret = .int
-  count = .int
-  lo = .int
-  hi = .int
-  first = .int
-  last = .int
-  starts = .int[]
   a = anchor
   b = finish
   if mark = "live" then b = caret
@@ -33,19 +24,6 @@ markbounds: procedure = .void expose mark anchor finish caret count starts lo hi
 
 markedit: procedure = .string expose buffer starts count row col caret lo hi first last mark anchor finish keepMark clip hasClip
   arg action = .string
-  count = .int
-  row = .int
-  col = .int
-  caret = .int
-  lo = .int
-  hi = .int
-  first = .int
-  last = .int
-  anchor = .int
-  finish = .int
-  keepMark = .int
-  hasClip = .int
-  starts = .int[]
   lineset = .string[]
   selected = .string[]
   i = 0
@@ -173,16 +151,6 @@ markedit: procedure = .string expose buffer starts count row col caret lo hi fir
    documents must remain separate until both edits have been prepared. */
 transfer: procedure = .string expose text point buffer starts row col count caret mark anchor finish keepMark
   arg doc = .int, moving = .int, a = .int, b = .int, leftEdge = .int, rightEdge = .int
-  text = .string[]
-  point = .int[]
-  starts = .int[]
-  row = .int
-  col = .int
-  count = .int
-  caret = .int
-  anchor = .int
-  finish = .int
-  keepMark = .int
   offsets = .int[]
   source = text[doc]
   rows = indexlines(source,offsets)

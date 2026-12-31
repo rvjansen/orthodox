@@ -1,6 +1,8 @@
 /* nx2b curses editor. Offsets in the buffer are one-based Unicode scalars. */
 main: procedure = .int expose boxMode ring total current serial listEntry path savedPath original text point ending exists syntaxOn undoText undoPos cmd editing cp historyPos historySize history mark anchor finish caret count starts lo hi first last buffer row col keepMark clip hasClip revision newest oldest saved profileData wrapSearch tabsize lastFind xWidth xHeight xTop xScroll markedFile sourceLo sourceHi sourceFirst sourceLast
   arg argv = .string[]
+  /* Initialize exposed state here only. Repeating a typed assignment in a
+     helper resets the shared value on every call. */
   total = .int
   current = .int
   serial = .int

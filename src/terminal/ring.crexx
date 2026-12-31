@@ -2,19 +2,6 @@
    index per document, so switching files never mixes histories. */
 openbuffer: procedure = .string expose ring total current serial listEntry path savedPath original text point ending exists syntaxOn
   arg filename = .string, resume = .int
-  total = .int
-  current = .int
-  serial = .int
-  ring = .int[]
-  listEntry = .string[]
-  path = .string[]
-  savedPath = .string[]
-  original = .string[]
-  text = .string[]
-  point = .int[]
-  ending = .string[]
-  exists = .int[]
-  syntaxOn = .int[]
   entry = ""
   if filename <> "" then do
     requested = filename
@@ -55,13 +42,6 @@ openbuffer: procedure = .string expose ring total current serial listEntry path 
 
 writebuffer: procedure = .string expose ring total path savedPath original ending exists
   arg id = .int, content = .string, target = .string
-  total = .int
-  ring = .int[]
-  path = .string[]
-  savedPath = .string[]
-  original = .string[]
-  ending = .string[]
-  exists = .int[]
   eol = ending[id]
   if upper(target) = "-LF" | upper(target) = "-CRLF" then do
     eol = '0a'x
@@ -89,8 +69,6 @@ writebuffer: procedure = .string expose ring total path savedPath original endin
 
 storerevision: procedure = .void expose undoText undoPos
   arg id = .int, revision = .int, value = .string, caret = .int
-  undoText = .string[]
-  undoPos = .int[]
   slot = (id-1)*151+(revision <mod> 151)+1
   undoText[slot] = value
   undoPos[slot] = caret
@@ -99,10 +77,6 @@ storerevision: procedure = .void expose undoText undoPos
 /* Moves update both buffers. Each file retains its own save point and undo. */
 checkpoint: procedure = .void expose revision newest oldest saved
   arg doc = .int, value = .string, location = .int
-  revision = .int[]
-  newest = .int[]
-  oldest = .int[]
-  saved = .int[]
   call storerevision doc,revision[doc],value,location
   if saved[doc] > revision[doc] then saved[doc] = -1
   revision[doc] = revision[doc]+1
