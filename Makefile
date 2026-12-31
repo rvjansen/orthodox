@@ -102,7 +102,7 @@ nx2b-console: build/nx2b-console
 build/curses-build/rxcurses.rxplugin: tools/build-crxcurses.sh tools/crexx-paths.sh
 	sh $<
 
-build/rxnxnative.rxplugin: src/terminal/nxnative.c src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh keywords.h $(syntax_objects)
+build/rxnxnative.rxplugin: src/terminal/nxnative.c src/terminal/filelist.h src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh keywords.h $(syntax_objects)
 	sh tools/build-nxnative.sh
 	$(CXX) $(plugin_flags) build/nxnative.o $(syntax_objects) $(curses_lib) -o $@
 

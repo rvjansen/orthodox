@@ -1,5 +1,5 @@
 /* nx2b curses editor. Offsets in the buffer are one-based Unicode scalars. */
-main: procedure = .int expose ring total current serial path savedPath original text point ending exists syntaxOn undoText undoPos cmd editing cp historyPos historySize history mark anchor finish caret count starts lo hi first last buffer row col keepMark clip hasClip revision newest oldest saved profileData wrapSearch tabsize lastFind xWidth xHeight xTop xScroll markedFile sourceLo sourceHi sourceFirst sourceLast
+main: procedure = .int expose boxMode ring total current serial listEntry path savedPath original text point ending exists syntaxOn undoText undoPos cmd editing cp historyPos historySize history mark anchor finish caret count starts lo hi first last buffer row col keepMark clip hasClip revision newest oldest saved profileData wrapSearch tabsize lastFind xWidth xHeight xTop xScroll markedFile sourceLo sourceHi sourceFirst sourceLast
   arg argv = .string[]
   total = .int
   current = .int
@@ -20,10 +20,12 @@ main: procedure = .int expose ring total current serial path savedPath original 
   col = .int
   keepMark = .int
   hasClip = .int
+  boxMode = .string[]
   ring = .int[]
   current = 0
   total = 0
   serial = 0
+  listEntry = .string[]
   path = .string[]
   savedPath = .string[]
   original = .string[]
@@ -66,16 +68,6 @@ main: procedure = .int expose ring total current serial path savedPath original 
   cp = 1
   editing = 0
   failure = ""
-  do i = 1 to max(1,argv[0])
-    filename = ""
-    if i <= argv[0] then filename = argv[i]
-    failure = openbuffer(filename)
-    if failure <> "" then do
-      say failure filename
-      return 1
-    end
-  end
-  current = 1
   profilePath = homepath(getenv("NX2_PROFILE"))
   profileData = ""
   failure = loadprofile(profilePath,profileData)
@@ -96,6 +88,21 @@ main: procedure = .int expose ring total current serial path savedPath original 
   wrapSearch = 1
   handle = termopen()
   if handle < 0 then return 1
+  do i = 1 to max(1,argv[0])
+    filename = ""
+    if i <= argv[0] then filename = argv[i]
+    failure = openbuffer(filename,0)
+    if failure <> "" then do
+      call termclose handle
+      say failure filename
+      return 1
+    end
+  end
+  current = 1
+  if total = 0 then do
+    call termclose handle
+    return 0
+  end
   starts = .int[]
   painted = .int[]
   previousScroll = -1
@@ -316,6 +323,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
         keyLine = displaytext(keyLine)
       end
       status = keyLine
+      if boxMode[id] <> "" then status = " Boxes: F1=Set Origin  F2=Draw Box  F3=End Boxes"
       /* Fit the 80-column X2 legend without writing the last cell. */
       if length(status) >= width then do
         gap = pos("   ",status)
@@ -364,6 +372,9 @@ main: procedure = .int expose ring total current serial path savedPath original 
       typing = 0
       call prompt ""
       iterate
+    end
+    else if boxMode[id] <> "" & wordpos(key,"F1 F2 F3") > 0 then do
+      request = "macro boxes" word("$origin $draw $end",wordpos(key,"F1 F2 F3"))
     end
     else request = mappedkey(profileData,ext,key)
     if key = "F7" then key = "PageUp"
@@ -564,7 +575,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
         linePath = strip(substr(buffer,starts[row],starts[row+1]-starts[row]-1))
         if length(linePath) >= 2 & left(linePath,1) = '"' & right(linePath,1) = '"' then linePath = substr(linePath,2,length(linePath)-2)
         if linePath = "" then notice = "No filename on this line"
-        else notice = openbuffer(linePath)
+        else notice = openbuffer(linePath,0)
       end
       when op = "eraseeol" then buffer = delstr(buffer,caret,starts[row+1]-1-caret)
       when op = "input" then do
@@ -587,7 +598,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
       end
       when wordpos(op,"open e edit new") > 0 then do
         if param = "" & op <> "new" then call prompt "e "
-        else notice = openbuffer(param)
+        else notice = openbuffer(param,0)
       end
       when op = "name" | op = "rename" then do
         if param = "" then call prompt "name " || path[id]
@@ -624,6 +635,7 @@ main: procedure = .int expose ring total current serial path savedPath original 
           ring[j] = ring[j+1]
         end
         prior = 0
+        boxMode[id] = ""
         original[id] = ""
         text[id] = ""
         do j = 1 to 151
@@ -631,6 +643,10 @@ main: procedure = .int expose ring total current serial path savedPath original 
         end
         total = total-1
         if current > total then current = 1
+        if listEntry[id] <> "" then do
+          notice = openbuffer(listEntry[id],1)
+          listEntry[id] = ""
+        end
       end
       when op = "undo" | op = "redo" then do
         delta = 1

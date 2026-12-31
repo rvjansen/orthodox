@@ -45,13 +45,20 @@ showhelp: procedure = .void
         a = a || '0a'x
         b = b || '0a'x
         body = ""
-        do while a <> ""
-          cut = pos('0a'x,a)
-          leftPanel = left(a,cut-1)
-          a = substr(a,cut+1)
-          cut = pos('0a'x,b)
-          rightPanel = left(b,cut-1)
-          b = substr(b,cut+1)
+        /* Wrapping can exhaust either panel first. Keep the other aligned. */
+        do while a <> "" | b <> ""
+          leftPanel = copies(" ",size)
+          rightPanel = ""
+          if a <> "" then do
+            cut = pos('0a'x,a)
+            leftPanel = left(a,cut-1)
+            a = substr(a,cut+1)
+          end
+          if b <> "" then do
+            rightCut = pos('0a'x,b)
+            rightPanel = left(b,rightCut-1)
+            b = substr(b,rightCut+1)
+          end
           body = body || leftPanel || " " || rightPanel || '0a'x
         end
         size = 79

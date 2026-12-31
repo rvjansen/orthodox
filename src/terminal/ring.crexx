@@ -1,11 +1,12 @@
 /* Ring order is independent of buffer identity. Undo slots use a circular
    index per document, so switching files never mixes histories. */
-openbuffer: procedure = .string expose ring total current serial path savedPath original text point ending exists syntaxOn
-  arg filename = .string
+openbuffer: procedure = .string expose ring total current serial listEntry path savedPath original text point ending exists syntaxOn
+  arg filename = .string, resume = .int
   total = .int
   current = .int
   serial = .int
   ring = .int[]
+  listEntry = .string[]
   path = .string[]
   savedPath = .string[]
   original = .string[]
@@ -14,10 +15,18 @@ openbuffer: procedure = .string expose ring total current serial path savedPath 
   ending = .string[]
   exists = .int[]
   syntaxOn = .int[]
+  entry = ""
   if filename <> "" then do
-    filename = rxfs..abspath(homepath(filename))
+    requested = filename
+    if resume = 0 then requested = rxfs..abspath(homepath(filename))
+    filename = nxnative..filelist(requested,resume)
+    if resume | filename \== requested then entry = filename
+    if filename = "" then return ""
+    if filename = "!" then return "Cannot read directory"
+    filename = rxfs..abspath(filename)
     do i = 1 to total
       if path[ring[i]] == filename then do
+        if entry <> "" then listEntry[ring[i]] = entry
         current = i
         return ""
       end
@@ -33,6 +42,7 @@ openbuffer: procedure = .string expose ring total current serial path savedPath 
   total = total+1
   current = total
   ring[total] = serial
+  listEntry[serial] = entry
   path[serial] = filename
   savedPath[serial] = filename
   original[serial] = disk

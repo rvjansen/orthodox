@@ -325,7 +325,9 @@ PROCEDURE(set_style) {
 }
 
 #include "nxsession.h"
+#include "filelist.h"
 LOADFUNCS
+ADDPROC(file_list,"nxnative.filelist","b",".string","path=.string,resume=.int");
 ADDPROC(flow_text,"nxnative.textflow","b",".string","request=.string,text=.string,expose point=.int");
 ADDPROC(filter_lines,"nxnative.linefilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");
 ADDPROC(macro_lines,"nxnative.macrofilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");

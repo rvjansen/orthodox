@@ -81,6 +81,13 @@ From the repository root, add the build directory to your shell PATH to use nx2 
 export PATH="$PWD/build:$PATH"
 ```
 
+Run `nx2 .` or enter `E directory` in nx2 to browse a directory in FILELIST.
+Use the arrow keys to select a row and Enter or E to open it. Backspace
+goes up one directory. F7 and F8 page through the list. Closing a file
+opened from FILELIST returns to its directory with the file selected.
+Saving alone keeps the file open. F3 or Esc from FILELIST returns
+to the editor, or exits if no files are open.
+
 Both editors locate the shared resources automatically. Set `NEPMHOME` to
 the absolute project directory only if you want to override the resource
 root for `nepm.pro`, `keywords/`, `macros/` and `xmacros/`.
@@ -937,3 +944,9 @@ nx2 also searches `src/terminal/xmacros` before the private archive.
 Its `totlines` counts nonempty lines across the ring. It keeps EXTRACT
 stems at the top level because the current Classic host did not expose
 SIZE.1 inside the original macro's local procedure.
+
+In nx2, run `boxes` or `boxes 1` through `boxes 6` to choose single,
+double, mixed (3 and 4), ASCII (5), or block (6) lines. Press F1 at
+one corner, move to the opposite corner and press F2. Use the same
+row or column for a straight line. F3 restores the usual keys.
+Box mode belongs to the current buffer. Each drawing is one undo step.

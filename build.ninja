@@ -88,7 +88,7 @@ build build/curses-build/rxcurses.rxplugin: crxcurses tools/build-crxcurses.sh |
 rule nxnative
   command = make build/rxnxnative.rxplugin
   restat = 1
-build build/rxnxnative.rxplugin: nxnative src/terminal/nxnative.c src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh keywords.cpp line_filter.inc keywords.h dsl.c dsl.h Makefile always
+build build/rxnxnative.rxplugin: nxnative src/terminal/nxnative.c src/terminal/filelist.h src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh keywords.cpp line_filter.inc keywords.h dsl.c dsl.h Makefile always
 # rxas preserves the timestamp of identical bytecode. Record a successful
 # rebuild even when a newer native plugin leaves the bytecode unchanged.
 rule levelb_terminal

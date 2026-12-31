@@ -52,8 +52,9 @@ chooseitem: procedure = .int
   end
   return 0
 
-runx: procedure = .string expose buffer caret starts count mark anchor finish lo hi first last profileData wrapSearch tabsize lastFind xWidth xHeight xTop xScroll ring path text point exists revision saved current total markedFile sourceLo sourceHi sourceFirst sourceLast
+runx: procedure = .string expose boxMode buffer caret starts count mark anchor finish lo hi first last profileData wrapSearch tabsize lastFind xWidth xHeight xTop xScroll ring path text point exists revision saved current total markedFile sourceLo sourceHi sourceFirst sourceLast
   arg spec = .string, filename = .string, handle = .int, expose message = .string, expose visibility = .string
+  boxMode = .string[]
   ring = .int[]
   path = .string[]
   text = .string[]
@@ -254,6 +255,28 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
         end
         else if outcome = "No match" then status = 1
         else status = -6
+      end
+      /* Temporary box keys belong to this buffer, independent of the profile. */
+      when op = "BOXMODE" then do
+        select
+          when upper(p) = "OFF" then boxMode[ring[current]] = ""
+          when visibility <> "" then failure = "RESET before drawing boxes"
+          when words(p) <> 1 then failure = "Use boxes 1 to 6"
+          when wordpos(p,"1 2 3 4 5 6") > 0 then boxMode[ring[current]] = strip(p)
+          when upper(p) = "DRAW" & words(boxMode[ring[current]]) = 3 then do
+            if (word(boxMode[ring[current]],2) as .int) > count then failure = "Set a new box origin"
+            else do
+              call drawbox boxMode[ring[current]],y,x
+              changed = 1
+              message = "Ending is now at" y x
+            end
+          end
+          when wordpos(upper(p),"ORIGIN DRAW") > 0 & boxMode[ring[current]] <> "" then do
+            boxMode[ring[current]] = word(boxMode[ring[current]],1) y x
+            message = "Origin is now at" y x
+          end
+          otherwise failure = "Use boxes 1 to 6"
+        end
       end
       when op = "EXTRACT" then do
         field = strip(upper(strip(p)),"B","/")
@@ -574,3 +597,49 @@ runx: procedure = .string expose buffer caret starts count mark anchor finish lo
   end
   if left(packet,1) = "E" then return substr(packet,2)
   return ""
+
+/* Draw a UTF-8 rectangle in one undo transaction. The junction table
+   combines a new stroke (row) with an existing stroke (column). */
+drawbox: procedure = .void expose buffer caret starts
+  arg mode = .string, y = .int, x = .int
+  buffer = .string
+  caret = .int
+  starts = .int[]
+  style = word(mode,1) as .int
+  oy = word(mode,2) as .int
+  ox = word(mode,3) as .int
+  glyphs = word("│─┌┐└┘├┤┬┴┼ ║═╔╗╚╝╠╣╦╩╬ │═╒╕╘╛╞╡╤╧╪ ║─╓╖╙╜╟╢╥╨╫ |-+++++++++ █▀█████████",style)
+  joins = "1B787878BBB B299AABB9AB 79397B7B9BB 8994B8B89BB 7A7B5A7BBAB 8AB8A6B8BAB"
+  t = min(y,oy)
+  b = max(y,oy)
+  l = min(x,ox)
+  r = max(x,ox)
+  resultText = left(buffer,starts[t]-1)
+  do i = t to b
+    if i = y then caret = length(resultText)+x
+    line = substr(buffer,starts[i],starts[i+1]-starts[i]-1)
+    if length(line) < r then line = left(line,r)
+    output = left(line,l-1)
+    stride = 1
+    if i > t & i < b then stride = max(1,r-l)
+    do j = l to r by stride
+      select
+        when t = b then stroke = 2
+        when l = r then stroke = 1
+        when i = t & j = l then stroke = 3
+        when i = t & j = r then stroke = 4
+        when i = b & j = l then stroke = 5
+        when i = b & j = r then stroke = 6
+        when i = t | i = b then stroke = 2
+        otherwise stroke = 1
+      end
+      old = pos(substr(line,j,1),glyphs)
+      if old > 0 & style < 6 then stroke = pos(substr(word(joins,stroke),old,1),"123456789AB")
+      if j > length(output)+1 then output = output || substr(line,length(output)+1,j-length(output)-1)
+      output = output || substr(glyphs,stroke,1)
+    end
+    resultText = resultText || output || substr(line,r+1)
+    if i < b then resultText = resultText || '0a'x
+  end
+  buffer = resultText || substr(buffer,starts[b+1]-1)
+  return

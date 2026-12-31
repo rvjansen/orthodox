@@ -51,7 +51,8 @@ F11    Previous file
 F12    Next file
 KEYS lists current bindings.
 File commands
-e path       Open or create a file
+e path       Open file or directory
+Closing a FILELIST file returns to its list.
 new          Start an empty buffer
 name path    Set the name for save
 s [path]     Save or save as
@@ -60,7 +61,6 @@ save -CRLF   Write DOS line ends
 file         Save and close
 q            Close current file
 q!           Discard without asking
-
 next / prev  Cycle open files
 
 Editing shortcuts

@@ -55,6 +55,53 @@ proc finish {} {
     if {[lrange [wait] 2 end] ne {0 0}} {error "Editor failed"}
 }
 if {$curses} {
+    putfile "..│..\n..│..\n....."
+    spawn build/$editor $path
+    see $ready
+    command boxes
+    see "F1=Set Origin"
+    send -- "\033OP"
+    see "Origin is now at"
+    send -- "\033OB\033OB\033OC\033OC\033OC\033OC\033OQ"
+    see "Ending is now at"
+    send -- "\033OR"
+    see $ready
+    command file
+    finish
+    verify "┌─┼─┐\n│.│.│\n└───┘"
+    file mkdir "$dir/subfolder"
+    putfile "chosen file"
+    spawn build/$editor $dir
+    see "FILELIST"
+    see "file with spaces"
+    send -- "\033OB\r"
+    see "of 1"
+    send -- "\177"
+    see "file with spaces"
+    send -- "\033OF\r"
+    see "chosen file"
+    see $ready
+    send -- "!"
+    command "e $dir"
+    see "FILELIST"
+    send -- "\033OR"
+    see $ready
+    command "file"
+    see "FILELIST"
+    see "Line 3 of 3"
+    send -- "\r"
+    see "!chosen file"
+    see $ready
+    command "q"
+    see "FILELIST"
+    send -- "\033OR"
+    finish
+    verify "!chosen file"
+    spawn build/$editor $dir
+    see "FILELIST"
+    send -- "\033OR"
+    finish
+    file delete "$dir/subfolder"
     putfile "one hit\ntwo hit\nO'Brien\nwarn\n"
     spawn build/$editor $path
     see $ready
@@ -632,7 +679,13 @@ else 'msg Cancelled' rc}
     see $ready
     send -- "\033OP"
     see "Contents"
-    send -- "4"
+    # Wrapped rows can make the two panels different heights.
+    foreach heading {"Cursor movement" "File commands" "Making a mark" "Locate and change"} {
+        send -- "\033OC"
+        see $heading
+    }
+    see "cREXX filters"
+    send -- "\033OD"
     see "Making a mark"
     send -- "\033"
     see $ready
