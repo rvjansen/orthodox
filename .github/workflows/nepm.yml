@@ -38,11 +38,17 @@ jobs:
         shell: pwsh
         run: |
           $exe = Get-ChildItem windows/bin -Recurse -Filter Nepm.exe | Select-Object -First 1
-          $env:NEPM_SMOKE_LOG = Join-Path $env:RUNNER_TEMP "nepm-smoke-$([guid]::NewGuid()).log"
-          $process = Start-Process $exe.FullName -ArgumentList "--smoke" -Wait -PassThru
-          if (Test-Path $env:NEPM_SMOKE_LOG) {
-            Get-Content -Raw $env:NEPM_SMOKE_LOG
-            exit 1
+          $log = Join-Path $exe.DirectoryName "nepm-smoke.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "nepm-stderr.log"
+          $start = Get-Date
+          Write-Host "Testing $($exe.FullName)"
+          $process = Start-Process $exe.FullName -ArgumentList "--smoke" -Wait -PassThru -RedirectStandardError $stderr
+          Get-Content $stderr
+          if (Test-Path $log) { Get-Content $log }
+          Write-Host "Nepm exit code $($process.ExitCode)"
+          if ($process.ExitCode -ne 0) {
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start} -ErrorAction SilentlyContinue |
+              Where-Object Message -Match 'Nepm' | Format-List Message
           }
           exit $process.ExitCode
   crexx:

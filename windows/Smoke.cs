@@ -10,6 +10,8 @@ sealed partial class Editor
     // Run after activation so RichEdit has a real window and text service.
     public async Task Smoke()
     {
+        string log = Path.Combine(AppContext.BaseDirectory, "nepm-smoke.log");
+        File.WriteAllText(log, "Starting WinUI smoke test\n");
         var dir = Directory.CreateTempSubdirectory("nepm-");
         try
         {
@@ -111,14 +113,14 @@ sealed partial class Editor
             Check(Plain() == "one\rtwo\rthree\r\rfour" && text.TextDocument.Selection.StartPosition == 4, "Text split");
             await Execute("TF12");
             Check(Plain() == "one\rtwo three\r\rfour", "Text flow");
+            File.AppendAllText(log, "WinUI smoke test passed\n");
             Environment.ExitCode = 0;
         }
         catch (Exception error)
         {
             Environment.ExitCode = 1;
             Console.Error.WriteLine(error);
-            if (Environment.GetEnvironmentVariable("NEPM_SMOKE_LOG") is string log)
-                File.WriteAllText(log, error.ToString());
+            File.AppendAllText(log, error.ToString());
         }
         finally
         {
