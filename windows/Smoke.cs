@@ -7,10 +7,12 @@ namespace Nepm;
 
 sealed partial class Editor
 {
+    internal static string SmokeLog => Path.Combine(AppContext.BaseDirectory, "nepm-smoke.log");
+
     // Run after activation so RichEdit has a real window and text service.
     public async Task Smoke()
     {
-        string log = Path.Combine(AppContext.BaseDirectory, "nepm-smoke.log");
+        string log = SmokeLog;
         File.WriteAllText(log, "Starting WinUI smoke test\n");
         var dir = Directory.CreateTempSubdirectory("nepm-");
         try
@@ -126,7 +128,10 @@ sealed partial class Editor
         {
             dir.Delete(true);
             closing = true;
-            Close();
+            timer.Stop();
+            // Let outstanding RichEdit notifications drain before destroying the window.
+            if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Close()))
+                throw new InvalidOperationException("Could not queue smoke window close");
         }
     }
 }

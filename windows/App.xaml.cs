@@ -17,7 +17,11 @@ public partial class App : Application
         var editor = new Editor();
         editor.Activate();
         if (Environment.GetCommandLineArgs().Contains("--smoke"))
+        {
+            UnhandledException += (_, error) => File.AppendAllText(Editor.SmokeLog,
+                $"Unhandled WinUI exception: {error.Message} {error.Exception}\n");
             editor.DispatcherQueue.TryEnqueue(async () => await editor.Smoke());
+        }
     }
 }
 
@@ -99,8 +103,8 @@ sealed partial class Editor : Window
         Content = grid;
         UpdateTitle();
         lastText = Plain();
-        timer.Tick += (_, _) => Highlight();
-        grid.ActualThemeChanged += (_, _) => Style();
+        timer.Tick += (_, _) => { if (!closing) Highlight(); };
+        grid.ActualThemeChanged += (_, _) => { if (!closing) Style(); };
         Style();
         text.TextChanged += (_, _) =>
         {
@@ -116,7 +120,7 @@ sealed partial class Editor : Window
         };
         text.SelectionChanged += (_, _) =>
         {
-            if (busy) return;
+            if (closing || busy) return;
             int pos = Math.Min(text.TextDocument.Selection.StartPosition, lastText.Length);
             int line = 1, col = 1;
             for (int i = 0; i < pos; i++)
