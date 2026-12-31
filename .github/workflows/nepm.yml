@@ -38,7 +38,12 @@ jobs:
         shell: pwsh
         run: |
           $exe = Get-ChildItem windows/bin -Recurse -Filter Nepm.exe | Select-Object -First 1
+          $env:NEPM_SMOKE_LOG = Join-Path $env:RUNNER_TEMP "nepm-smoke-$([guid]::NewGuid()).log"
           $process = Start-Process $exe.FullName -ArgumentList "--smoke" -Wait -PassThru
+          if (Test-Path $env:NEPM_SMOKE_LOG) {
+            Get-Content -Raw $env:NEPM_SMOKE_LOG
+            exit 1
+          }
           exit $process.ExitCode
   crexx:
     runs-on: ubuntu-24.04

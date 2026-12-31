@@ -115,8 +115,10 @@ sealed partial class Editor
         }
         catch (Exception error)
         {
-            Console.Error.WriteLine(error);
             Environment.ExitCode = 1;
+            Console.Error.WriteLine(error);
+            if (Environment.GetEnvironmentVariable("NEPM_SMOKE_LOG") is string log)
+                File.WriteAllText(log, error.ToString());
         }
         finally
         {
