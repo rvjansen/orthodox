@@ -38,7 +38,7 @@ tscreen: procedure = .int expose handle width height page top scroll row col cou
       idx = (helpPage-1)*page+y
       select
         when idx = 1 then slice = "T2   Tiny editor    Esc returns   PgUp/PgDn scroll"
-        when idx = 2 then slice = "Esc command/data    Ins replace/insert    F12 focus"
+        when idx = 2 then slice = "Esc command/data    F6/Ins insert/replace    F12 focus"
         when idx = 3 then slice = "F2 save   F3 quit   F4 save if changed and close"
         when idx = 4 then slice = "F7 name   F8 edit   F9 undo line   F10/F11 next/prev"
         when idx = 5 then slice = "E file   S file   F file   N name   Q   Q ALL"

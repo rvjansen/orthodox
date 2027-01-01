@@ -37,9 +37,28 @@ proc finish {} {
 }
 writefile $one "One hit\r\nTwo hit\r\nhit\r\n"
 writefile $two "target"
+# Quit from a change prompt, then check repeated quit with unsaved edits.
+spawn build/t2 $one
+see "Top of File"
+send -- "\033"
+see "\033\[14;5H"
+send -- "c/hit/test/\r"
+see "Yes/No/Go/Last/Quit?"
+send -- "\021"
+finish
+spawn build/t2
+see "Untitled"
+see "\033\[2;1H"
+send -- "abc\021"
+see "Throw away changes?"
+send -- "\033ORy"
+finish
+
 spawn build/t2 $one $two
 see "Top of File"
-see "1/2 Line 1 Col 1 Replace"
+see "1/2 Line 1 Col 1 Insert"
+send -- "\033"
+see "\033\[14;5H"
 send -- "/two/c\r"
 see "Found"
 send -- "1\rc/hit/yes/\r"
@@ -67,11 +86,12 @@ finish
 
 spawn build/t2
 see "Untitled"
-send -- "\033"
 see "\033\[2;1H"
 send -- "abc"
-see "Col 4 Replace"
+see "Col 4 Insert"
 send -- "\033\[20~"
+see "Col 1 Insert"
+send -- "\033\[17~"
 see "Col 1 Replace"
 send -- "\033\[2~"
 see "Col 1 Insert"
@@ -85,9 +105,10 @@ checkfile "$dir/new file" "hello world\nnext"
 send -- "q\r"
 finish
 
-writefile "$dir/test.def" "key f6 = insert toggle\r\nset exact match = off\r\n"
+writefile "$dir/test.def" "set command toggle = command\r\nset insert toggle = replace\r\nset exact match = off\r\n"
 spawn build/t2 --profile "$dir/test.def" $one
-see "F1 Help"
+see "Col 1 Replace"
+see "\033\[14;5H"
 send -- "\033\[17~"
 see "Col 1 Insert"
 send -- "/ONE\r"
@@ -111,6 +132,8 @@ send -- "\033OP"
 see "Tiny editor"
 send -- "\033"
 see "Top of File"
+send -- "\033"
+see "\033\[14;5H"
 send -- "2\rset mark\r"
 see "Marked 2 to 2"
 send -- "c/a/A/*m\r"
@@ -141,7 +164,6 @@ writefile "$dir/settings" "set help line =\n  \"Hello \"\n  \"T2\"\nset insert t
 writefile $one "a\tb"
 spawn build/t2 --profile "$dir/settings" $one
 see "Hello T2"
-send -- "\033"
 see "\033\[2;1H"
 send -- "\0337\033-\0339"
 see "┌─┐"
@@ -151,9 +173,13 @@ checkfile $one "┌─┐a   b"
 
 spawn build/t2
 see "Untitled"
+send -- "\033"
+see "\033\[14;5H"
 send -- ".echo smoke\r"
 see "Shell returned 0"
 send -- "margin 6\rinsert\r"
+see "Col 1 Replace"
+send -- "insert\r"
 see "Col 1 Insert"
 send -- "\033"
 see "\033\[2;1H"

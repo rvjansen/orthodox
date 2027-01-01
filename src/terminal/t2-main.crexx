@@ -138,8 +138,8 @@ main: procedure = .int expose config ring total current serial names disk saved 
   notice = ""
   cmd = ""
   cp = 1
-  editing = upper(tsetting("SET COMMAND TOGGLE","COMMAND")) = "COMMAND"
-  ins = upper(tsetting("SET INSERT TOGGLE","REPLACE")) = "INSERT"
+  editing = upper(tsetting("SET COMMAND TOGGLE","DATA")) = "COMMAND"
+  ins = upper(tsetting("SET INSERT TOGGLE","INSERT")) = "INSERT"
   exact = upper(tsetting("SET EXACT MATCH","ON")) = "ON"
   autoindent = upper(tsetting("SET AUTOMATIC INDENT","ON")) = "ON"
   recall = upper(tsetting("SET COMMAND RECALL","ON")) = "ON"
@@ -248,6 +248,11 @@ main: procedure = .int expose config ring total current serial names disk saved 
     end
     action = tbind(key)
     if addition == "" then addition = tbox(key,action)
+    if action = "QUIT" then do
+      if confirm > 0 then iterate
+      helpPage = 0
+      pending = 0
+    end
     if helpPage > 0 then do
       if key = "PGDN" & helpPage*page < 13 then helpPage = helpPage+1
       else if key = "PGUP" then helpPage = max(1,helpPage-1)

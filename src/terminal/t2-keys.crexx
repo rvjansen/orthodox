@@ -99,7 +99,7 @@ tbind: procedure = .string
     when key = "F11" then return "PREVIOUS FILE"
     when key = "F12" then return "FOCUS"
     when key = "ESC" then return "COMMAND TOGGLE"
-    when key = "INS" | key = "C-I" then return "INSERT TOGGLE"
+    when key = "F6" | key = "INS" | key = "C-I" then return "INSERT TOGGLE"
     when key = "DEL" then return "DELETE CHARACTER"
     when key = "ENTER" then return "NEW LINE"
     when key = "HOME" then return "START OF LINE"
