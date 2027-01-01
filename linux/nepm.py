@@ -64,7 +64,18 @@ class Editor(Gtk.ApplicationWindow):
         self.row.append(self.extra)
         layout.append(self.row)
         layout.append(bar)
-        layout.append(Gtk.ScrolledWindow(child=self.view, vexpand=True))
+        scroll = Gtk.ScrolledWindow(child=self.view, vexpand=True)
+        overlay = Gtk.Overlay(child=scroll, vexpand=True)
+        self.ruler = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END,
+                               can_target=False, visible=False, margin_start=10)
+        self.ruler.add_css_class("nepm")
+        self.ruler.set_valign(Gtk.Align.START)
+        overlay.add_overlay(self.ruler)
+        self.ruler_scroll = scroll
+        self.ruler_offset = scroll.get_hadjustment()
+        self.ruler_offset.connect("value-changed", self.update_ruler)
+        self.ruler_offset.connect("changed", self.update_ruler)
+        layout.append(overlay)
         layout.append(self.command)
         footer = Gtk.Box(spacing=12)
         self.mode = Gtk.Label()
@@ -99,6 +110,33 @@ class Editor(Gtk.ApplicationWindow):
         self.add_controller(keys)
         self.present()
         self.view.grab_focus()
+
+    def update_ruler(self, *_):
+        if not self.ruler.get_visible():
+            return
+        step, height = self.view.create_pango_layout("0").get_pixel_size()
+        top = self.ruler.get_valign() == Gtk.Align.START
+        self.ruler_scroll.set_margin_top(height + 2 if top else 0)
+        first, extra = divmod(int(self.ruler_offset.get_value()), max(step, 1))
+        count = int(self.ruler_offset.get_page_size() / max(step, 1)) + 4
+        start = first // 10 * 10
+        scale = "".join("....+....."[:-len(str(i))] + str(i)
+                        for i in range(start + 10, first + count + 11, 10))
+        self.ruler.set_margin_start(10 - extra + (step if extra > 10 else 0))
+        self.ruler.set_text(scale[first - start + (extra > 10):])
+
+    def columns(self, arg):
+        mode = arg.lower()
+        if mode not in ("", "off", "on", "top", "mid", "middle"):
+            raise ValueError("Use COLUMNS ON, MIDDLE or OFF")
+        middle = mode in ("mid", "middle")
+        enabled = mode != "off" if mode else not self.ruler.get_visible()
+        self.ruler.set_valign(Gtk.Align.CENTER if middle else Gtk.Align.START)
+        self.ruler.set_opacity(0.88 if middle else 1)
+        self.ruler.set_visible(enabled)
+        if not enabled:
+            self.ruler_scroll.set_margin_top(0)
+        self.update_ruler()
 
     def render_menus(self):
         while self.extra.get_first_child():
@@ -273,6 +311,7 @@ class Editor(Gtk.ApplicationWindow):
         family = json.dumps(desc.get_family() or "Monospace", ensure_ascii=False)
         css = f".nepm, .nepm text {{ color: {self.colors[0]}; background-color: {self.colors[15]}; font-family: {family}; font-size: {desc.get_size()/Pango.SCALE}pt; }}"
         self.provider.load_from_data(css.encode())
+        GLib.idle_add(self.update_ruler)
         self.refresh()
 
     def refresh(self):
@@ -510,6 +549,8 @@ class Editor(Gtk.ApplicationWindow):
                 buf.place_cursor(buf.get_iter_at_offset(point))
                 self.view.scroll_mark_onscreen(buf.get_insert())
                 return
+            if name in ("columns", "cols"):
+                return self.columns(arg)
             if name in ("keys", "key", "pfline"):
                 return self.key_command(name, arg)
             if library and name in ("hex", "all", "x", "exclude", "show", "reset", "f", "find", "del", "delete", "mark", "c", "change"):

@@ -150,3 +150,15 @@ locate: procedure = .string
   if hits = 0 then return "No match"
   text = result || substr(text,last)
   return hits "changed"
+
+/* Each ten-cell group ends with the number of its last column. */
+columnscale: procedure = .string
+  arg offset = .int, span = .int
+  edge = (offset <idiv> 10 + 1)*10
+  scale = ""
+  do while length(scale) < span + offset <mod> 10
+    label = edge as .string
+    scale = scale || left("....+.....",10-length(label)) || label
+    edge = edge+10
+  end
+  return substr(scale,1+offset <mod> 10,span)

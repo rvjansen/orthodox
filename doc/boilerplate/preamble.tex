@@ -1,0 +1,210 @@
+% Layout adapted from crexx-fork/docs/books/boilerplate/preamble.tex and rexx.sty
+\documentclass[10pt,twoside,openright]{book}
+\linespread{1.03}
+\usepackage[hidelinks]{hyperref}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{etoolbox}
+\usepackage{fontspec}
+\usepackage{tocloft}
+\usepackage{xstring}
+\usepackage[explicit]{titlesec}
+\setmainfont[Mapping=tex-text]{Minion Pro}
+\setmonofont[
+  Scale=0.75,
+  Ligatures=NoCommon
+]{IBM Plex Mono}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{makeidx}
+\usepackage{color}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{mdframed}
+\usepackage{amssymb}
+
+\usepackage{fancyhdr}
+
+\pagestyle{fancy}
+\fancyhf{} % Clear default header/footer settings
+
+\fancyheadoffset{0pt}
+\addtolength{\headsep}{15pt}
+
+\fancyhead[RO]{\normalfont \nouppercase{\rightmark}}  % Chapter title on right pages, aligned right
+\fancyhead[LE]{\normalfont \nouppercase{\leftmark}}   % Section title on left pages, aligned right
+
+\fancyfoot[LE]{\thepage}   % Left on Even pages
+\fancyfoot[RO]{\thepage}   % Right on Odd pages
+
+\usepackage{emptypage}
+
+\cftsecnumwidth    = 3.5em
+\cftsubsecnumwidth = 4em
+\cftsubsubsecnumwidth = 5em
+
+\usepackage{caption}
+\setlength{\parindent}{0pt}
+\usepackage{enumitem}
+\usepackage{graphicx}
+
+\AtBeginEnvironment{longtable}{\fontspec{Avenir Next}\small}
+
+\definecolor{Heading}{HTML}{222222}
+\color{Heading}
+
+\usepackage{ragged2e}
+
+\newfontfamily\bignumberfont{Avenir Next}
+
+\newcommand{\chapnum}{%
+  \ifnum\value{chapter}<10
+    \thechapter
+  \else
+    \StrChar{\thechapter}{1}\kern-0.1em\StrChar{\thechapter}{2}%
+  \fi
+}
+
+\titleformat{\chapter}[display]
+  {\thispagestyle{plain}\normalfont}
+  {}
+  {0pt}
+  {%
+    \vspace*{0.9cm}%
+    \noindent
+    \makebox[\textwidth][r]{%
+      {\bignumberfont\addfontfeatures{Kerning=On}\fontsize{84}{84}\selectfont\bfseries\color{gray!15}\chapnum}%
+    }\\[-0.10em]%
+    \hspace*{0.00\textwidth}%
+    \begin{minipage}{0.90\textwidth}
+      \RaggedRight
+      \hyphenpenalty=10000
+      \exhyphenpenalty=10000
+      {\headingfont\fontsize{25}{27}\selectfont\bfseries\color{Heading}#1}\\[0.9em]%
+      {\color{gray!45}\rule{0.72\linewidth}{0.6pt}}%
+    \end{minipage}%
+  }
+
+\titlespacing*{\chapter}{0pt}{0pt}{2.8em}
+
+\raggedbottom
+
+\geometry{
+  paperwidth=193mm,
+  paperheight=260mm,
+  top=25mm,
+  bottom=25mm,
+  inner=25mm,
+  outer=28mm,
+  bindingoffset=5mm
+}
+
+\setstretch{1.2}
+\titlespacing*{\section}{0pt}{*1.5}{*0.5}
+\titlespacing*{\subsection}{0pt}{*1.2}{*0.4}
+
+\setlength{\parskip}{0.5em}
+\raggedbottom
+\titleformat{\section}
+  {\normalfont\Large\bfseries\headingfont}
+  {\makebox[18mm][l]{\thesection}}
+  {0mm}
+  {#1}
+
+\titleformat{\subsection}
+  {\normalfont\large\bfseries\sffamily}
+  {\makebox[16mm][l]{\thesubsection}}
+  {0mm}
+  {#1}
+\renewcommand{\cftpartfont}{\rmfamily}
+\renewcommand{\cftpartpagefont}{\rmfamily}
+\renewcommand{\cftchapfont}{\rmfamily}
+\renewcommand{\cftchappagefont}{\rmfamily}
+\renewcommand{\cftsecfont}{\rmfamily}
+\renewcommand{\cftsecpagefont}{\rmfamily}
+\renewcommand{\cftsubsecfont}{\rmfamily}
+\renewcommand{\cftsubsecpagefont}{\rmfamily}
+\renewcommand{\cftsubsubsecfont}{\rmfamily}
+\renewcommand{\cftsubsubsecpagefont}{\rmfamily}
+
+\renewcommand{\cfttoctitlefont}{%
+  \headingfont
+  \fontsize{28}{32}\selectfont
+  \bfseries
+  \color{Heading}%
+}
+
+\renewcommand{\cftaftertoctitle}{%
+  \\[0.9em]%
+  {\color{gray!45}\rule{0.56\textwidth}{0.6pt}}%
+  \vspace{1.8em}%
+}
+
+\titleformat{name=\chapter,numberless}[display]
+  {\thispagestyle{plain}\normalfont}
+  {}
+  {0pt}
+  {%
+    \vspace*{2.2cm}%
+    \noindent
+    \begin{minipage}{0.95\textwidth}
+      \RaggedRight
+      {\headingfont\fontsize{25}{27}\selectfont\bfseries\color{Heading}#1}\\[0.9em]%
+      {\color{gray!45}\rule{0.72\linewidth}{0.6pt}}%
+    \end{minipage}%
+  }
+
+\titlespacing*{name=\chapter,numberless}{0pt}{0pt}{2.8em}
+\definecolor{outputrule}{gray}{0.65}
+\newmdenv[
+  linecolor=outputrule,
+  linewidth=0.6pt,
+  leftline=true,
+  rightline=false,
+  topline=false,
+  bottomline=false,
+  innerleftmargin=8pt,
+  skipabove=\baselineskip,
+  skipbelow=\baselineskip
+]{terminaloutput}
+
+\lstdefinelanguage{text}{}
+\lstdefinelanguage{yacc}{}
+\newfontfamily\codefont{IBM Plex Mono}
+\newfontfamily\headingfont{Avenir Next}
+\usepackage{longtable,calc,bookmark}
+\usepackage[backend=biber]{biblatex}
+\usepackage{float}
+\floatplacement{figure}{H}
+\graphicspath{{../../}}
+\newcommand{\pandocbounded}[1]{\resizebox{.86\linewidth}{!}{#1}}
+\newcommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcommand{\crexx}{\textsc{crexx}}
+\newcommand{\rexx}{R\textsc{exx}}
+\newcounter{none}
+\makeindex
+\setlength{\headheight}{16pt}
+\setcounter{tocdepth}{1}
+\setcounter{secnumdepth}{1}
+\titleformat{name=\subsection,numberless}{\large\bfseries\headingfont}{}{0pt}{#1}
+\newcommand{\editorbook}[1]{%
+  \hypersetup{pdftitle={#1 User’s Guide and
+      Reference},pdfauthor={IBizz IT Services and Consultancy}}
+  \frontmatter
+  \begin{titlepage}
+    \null\vfil\vskip 96pt
+    \begin{flushleft}
+      {\fontsize{47}{47}\fontspec{texgyrepagella-regular.otf}#1\\
+       \fontspec{Bodoni URW Light}User’s Guide\\and Reference\par}
+      \vskip 3em
+      {\Large\bfseries IBizz IT Services and Consultancy\par}
+      \vskip 1.5em
+      {\large\hfill\today\par}
+    \end{flushleft}
+    \vfill
+  \end{titlepage}
+  \tableofcontents
+  \cleardoublepage
+  \large
+  \mainmatter
+}

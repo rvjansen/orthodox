@@ -1,0 +1,22 @@
+% Chapter 5 only. Keep the chapter opener and the following lessons in book size.
+\newcommand{\startcommandpages}{%
+  \newgeometry{inner=21mm,outer=22mm,bindingoffset=5mm,top=23mm,bottom=22mm}%
+  \begingroup
+  \newcommand{\sectionbreak}{\clearpage}
+  \titleformat{\section}[block]
+    {\headingfont\bfseries\fontsize{25}{29}\selectfont\raggedleft}
+    {\large\color{gray}\thesection}{1em}{##1}
+    [\vspace{4pt}\color{gray!55}\titlerule]
+  \titlespacing*{\section}{0pt}{0pt}{1em}
+  \setlength{\emergencystretch}{2em}
+  \setlength{\parskip}{.75em}
+  \renewcommand{\tightlist}{}
+  \setlist[description]{style=multiline,leftmargin=33mm,labelwidth=30mm,
+    align=left,font=\headingfont\bfseries\normalsize,itemsep=5pt,parsep=0pt}
+  % Pandoc emits internal Markdown links as \hyperref[label]{text}.
+  % Keep the page number inside the link for readers of the printed book.
+  \let\commandlink\hyperref
+  \def\hyperref[##1]##2{\commandlink[##1]{##2~(p.\,\pageref*{##1})}}
+  \renewcommand{\pandocbounded}[1]{\resizebox{.72\linewidth}{!}{##1}}
+}
+\newcommand{\finishcommandpages}{\par\clearpage\endgroup\restoregeometry}

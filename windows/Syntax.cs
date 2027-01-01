@@ -90,6 +90,7 @@ sealed partial class Editor
         }
         ((SolidColorBrush)text.Foreground).Color = colors[0];
         ((SolidColorBrush)text.Background).Color = colors[15];
+        UpdateColumns();
         Reload();
     }
 

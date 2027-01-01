@@ -423,7 +423,35 @@ private final class EditorFont: NSObject {
         NSFontManager.shared.setSelectedFont(font,isMultiple:false)
         for case let editor as Editor in NSDocumentController.shared.documents {
             editor.view.font = font
+            editor.filtered.font = font
+            editor.updateRuler()
             editor.highlight()
+        }
+    }
+}
+
+// Display-only ruler. Its origin follows the active text view when it scrolls.
+final class ColumnRuler: NSView {
+    weak var editor: Editor?
+    var middle = false
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    @objc func refresh() { needsDisplay = true }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let editor else { return }
+        let text: NSTextView = editor.visibility.isEmpty ? editor.view : editor.filtered
+        guard let font = text.font else { return }
+        let attrs: [NSAttributedString.Key:Any] = [.font: font, .foregroundColor: NSColor.labelColor]
+        let cell = max(1, ("0" as NSString).size(withAttributes:attrs).width)
+        let origin = text.textContainerOrigin.x + (text.textContainer?.lineFragmentPadding ?? 0)
+        let x = convert(NSPoint(x:origin,y:0),from:text).x
+        NSColor.controlBackgroundColor.withAlphaComponent(middle ? 0.88 : 1).setFill()
+        bounds.fill()
+        let start = max(0,Int(-x / cell))
+        for i in start..<(start + Int(bounds.width/cell) + 2) {
+            let digits = String((i/10 + 1)*10)
+            let slot = i%10
+            let ch = slot >= 10-digits.count ? String(digits.dropFirst(slot+digits.count-10).prefix(1)) : (slot == 4 ? "+" : ".")
+            (ch as NSString).draw(at:NSPoint(x:x+CGFloat(i)*cell,y:1),withAttributes:attrs)
         }
     }
 }
@@ -480,6 +508,21 @@ final class EditorWindow: NSWindow {
 @objc(Editor) class Editor: NSDocument, NSTextViewDelegate, NSTextFieldDelegate {
     let view = EditorTextView()
     let filtered = PreviewTextView()
+    let ruler = ColumnRuler()
+    let rulerSpace = NSView()
+    var rulerHeight: NSLayoutConstraint?
+    var rulerPosition: NSLayoutConstraint?
+    func updateRuler() {
+        guard let scroll = view.enclosingScrollView else { return }
+        let height = ceil((view.font?.boundingRectForFont.height ?? 16) + 4)
+        rulerHeight?.constant = height
+        rulerSpace.isHidden = ruler.isHidden || ruler.middle
+        rulerPosition?.isActive = false
+        rulerPosition = ruler.middle ? ruler.centerYAnchor.constraint(equalTo:scroll.centerYAnchor)
+                                      : ruler.bottomAnchor.constraint(equalTo:scroll.topAnchor)
+        rulerPosition?.isActive = true
+        ruler.needsDisplay = true
+    }
     let filterScroll = NSScrollView()
     var visibility = ""
     let command = NSTextField()
@@ -708,7 +751,8 @@ final class EditorWindow: NSWindow {
         pfline.isHidden = true
         pfline.lineBreakMode = .byTruncatingTail
         pfline.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
-        let stack = NSStackView(views: [menuRow, tools, scroll, command, status, pfline])
+        rulerSpace.isHidden = true
+        let stack = NSStackView(views: [menuRow, tools, rulerSpace, scroll, command, status, pfline])
         stack.spacing = 5
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -736,6 +780,21 @@ final class EditorWindow: NSWindow {
         filterScroll.isHidden = true
         filterScroll.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(filterScroll)
+        ruler.isHidden = true
+        ruler.editor = self
+        ruler.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(ruler)
+        rulerHeight = ruler.heightAnchor.constraint(equalToConstant:20)
+        rulerHeight?.isActive = true
+        rulerSpace.heightAnchor.constraint(equalTo:ruler.heightAnchor).isActive = true
+        ruler.leadingAnchor.constraint(equalTo:scroll.leadingAnchor).isActive = true
+        ruler.trailingAnchor.constraint(equalTo:scroll.trailingAnchor).isActive = true
+        for clip in [scroll.contentView,filterScroll.contentView] {
+            clip.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(ruler,selector:#selector(ColumnRuler.refresh),
+                name:NSView.boundsDidChangeNotification,object:clip)
+        }
+        updateRuler()
         NSLayoutConstraint.activate([
             filterScroll.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
             filterScroll.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
@@ -893,6 +952,7 @@ final class EditorWindow: NSWindow {
     func clearFilter() {
         guard !visibility.isEmpty else { return }
         visibility = ""
+        ruler.refresh()
         filterScroll.isHidden = true
         view.window?.makeFirstResponder(view)
         position()
@@ -923,6 +983,7 @@ final class EditorWindow: NSWindow {
         filtered.string = String(cString: line_preview(view.string,value))
         filtered.font = view.font
         filterScroll.isHidden = false
+        ruler.refresh()
         var offset = 0
         if value == "HEX" {
             let lines = filtered.string.components(separatedBy:"\n")
@@ -1046,6 +1107,17 @@ final class EditorWindow: NSWindow {
             }
             view.setSelectedRange(NSRange(location:point,length:0))
             view.scrollRangeToVisible(view.selectedRange())
+            return
+        }
+        if op == "columns" || op == "cols" {
+            let arg = tokens.dropFirst().first?.trimmingCharacters(in:.whitespaces).lowercased() ?? ""
+            switch arg {
+            case "": ruler.isHidden.toggle(); ruler.middle = false
+            case "off": ruler.isHidden = true
+            case "on","top","mid","middle": ruler.isHidden = false; ruler.middle = arg.hasPrefix("mid")
+            default: throw Failure("Use COLUMNS ON, MIDDLE or OFF")
+            }
+            updateRuler()
             return
         }
         if ["retrieve","keys","key","pfline"].contains(op) {
@@ -1262,6 +1334,15 @@ if CommandLine.arguments.contains("--smoke") {
     for bar in bars {
         precondition(bar is EditorScroller && !bar.isHiddenOrHasHiddenAncestor && !bar.visibleRect.isEmpty)
     }
+    let rulerText = doc.view.string
+    try doc.execute("columns on")
+    doc.view.window!.contentView!.layoutSubtreeIfNeeded()
+    precondition(!doc.ruler.isHidden && !doc.rulerSpace.isHidden)
+    try doc.execute("cols middle")
+    doc.view.window!.contentView!.layoutSubtreeIfNeeded()
+    precondition(doc.ruler.middle && doc.rulerSpace.isHidden)
+    try doc.execute("columns off")
+    precondition(doc.ruler.isHidden && doc.view.string == rulerText)
     let originalText = doc.view.string
     doc.view.string = String(repeating:"x",count:500) + String(repeating:"\nline",count:200)
     doc.view.layoutManager?.ensureLayout(for:doc.view.textContainer!)

@@ -1,0 +1,32 @@
+\documentclass[tikz,border=3pt]{standalone}
+\usepackage{tgheros}
+\begin{document}
+\begin{tikzpicture}[x=8mm,y=8mm,font=\sffamily\bfseries]
+\newcommand{\capkey}[4]{%
+  \draw[rounded corners=2pt,fill=black!18] (#1,#2) rectangle ++(#3-.07,.94);
+  \draw[rounded corners=1.5pt,fill=white] (#1+.06,#2+.13) rectangle ++(#3-.19,.76);
+  \node at (#1+#3/2-.035,#2+.51) {#4};}
+\capkey{0}{5.3}{1.5}{Esc}
+\foreach \label [count=\i from 0] in \keylabels {
+ \pgfmathsetmacro{\xx}{2+1.25*\i+.4*floor(\i/4)}
+ \capkey{\xx}{5.3}{1.25}{F\the\numexpr\i+1\relax}
+ \node[font=\sffamily\small] at (\xx+.59,6.6) {\label};}
+\foreach \label [count=\i from 0] in {1,2,3,4,5,6,7,8,9,0,-,=} {\capkey{\i}{4}{1}{\label}}
+\capkey{12}{4}{2.5}{Backspace}
+\capkey{0}{3}{1.5}{Tab}
+\foreach \label [count=\i from 0] in {Q,W,E,R,T,Y,U,I,O,P,{[},{]}} {\capkey{1.5+\i}{3}{1}{\label}}
+\capkey{13.5}{3}{1}{\textbackslash}
+\capkey{0}{2}{1.8}{Caps}
+\foreach \label [count=\i from 0] in {A,S,D,F,G,H,J,K,L,;,'} {\capkey{1.8+\i}{2}{1}{\label}}
+\capkey{12.8}{2}{1.7}{Enter}
+\capkey{0}{1}{2.3}{Shift}
+\foreach \label [count=\i from 0] in {Z,X,C,V,B,N,M,{,},.,/} {\capkey{2.3+\i}{1}{1}{\label}}
+\capkey{12.3}{1}{2.2}{Shift}
+\capkey{0}{0}{1.6}{Ctrl}\capkey{1.6}{0}{1.5}{Alt}\capkey{3.1}{0}{8.3}{Space}\capkey{11.4}{0}{1.5}{Alt}\capkey{12.9}{0}{1.6}{Ctrl}
+\begin{scope}[font=\sffamily\bfseries\scriptsize]
+\capkey{15}{4}{1}{Ins}\capkey{16}{4}{1}{Home}\capkey{17}{4}{1}{PgUp}
+\capkey{15}{3}{1}{Del}\capkey{16}{3}{1}{End}\capkey{17}{3}{1}{PgDn}
+\end{scope}
+\capkey{16}{1}{1}{$\uparrow$}\capkey{15}{0}{1}{$\leftarrow$}\capkey{16}{0}{1}{$\downarrow$}\capkey{17}{0}{1}{$\rightarrow$}
+\end{tikzpicture}
+\end{document}

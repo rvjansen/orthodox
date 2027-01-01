@@ -35,6 +35,59 @@ sealed partial class Editor : Window
         IsSpellCheckEnabled = false, IsTextPredictionEnabled = false,
         VerticalContentAlignment = VerticalAlignment.Top
     };
+    readonly TextBlock ruler = new() { IsHitTestVisible = false, TextWrapping = TextWrapping.NoWrap };
+    readonly Border rulerBand = new() { Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+    readonly Border rulerSpace = new() { Visibility = Visibility.Collapsed };
+
+    void Columns(string value)
+    {
+        string mode = value.ToLowerInvariant();
+        if (mode is not ("" or "off" or "on" or "top" or "middle" or "mid"))
+            throw new ArgumentException("Use COLUMNS ON, MIDDLE or OFF");
+        bool enabled = mode == "" ? rulerBand.Visibility != Visibility.Visible : mode != "off";
+        bool middle = mode is "mid" or "middle";
+        rulerBand.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        rulerBand.Opacity = middle ? 0.88 : 1;
+        rulerBand.VerticalAlignment = middle ? VerticalAlignment.Center : VerticalAlignment.Top;
+        rulerSpace.Visibility = enabled && !middle ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetRow(rulerBand, Grid.GetRow(middle ? text : rulerSpace));
+        UpdateColumns();
+    }
+
+    static ScrollViewer? EditorScroll(DependencyObject root)
+    {
+        if (root is ScrollViewer scroll) return scroll;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); ++i)
+            if (EditorScroll(VisualTreeHelper.GetChild(root, i)) is ScrollViewer child) return child;
+        return null;
+    }
+
+    void UpdateColumns()
+    {
+        if (rulerBand.Visibility != Visibility.Visible) return;
+        Control active = preview.Visibility == Visibility.Visible ? preview : text;
+        ruler.FontFamily = active.FontFamily;
+        ruler.FontSize = active.FontSize;
+        ruler.Foreground = text.Foreground;
+        rulerBand.Background = text.Background;
+        var sample = new TextBlock { Text = "0000000000", FontFamily = ruler.FontFamily, FontSize = ruler.FontSize };
+        sample.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        double cell = Math.Max(1, sample.DesiredSize.Width / 10);
+        rulerSpace.Height = sample.DesiredSize.Height + 2;
+        var viewer = EditorScroll(active);
+        double shift = viewer?.HorizontalOffset ?? 0;
+        int first = (int)(shift / cell);
+        int start = first / 10 * 10;
+        var scale = new System.Text.StringBuilder();
+        for (int i = start + 10; i <= first + active.ActualWidth / cell + 20; i += 10)
+        {
+            string label = i.ToString();
+            scale.Append("....+.....".AsSpan(0, 10 - label.Length)).Append(label);
+        }
+        ruler.Margin = new Thickness(active.Padding.Left + active.BorderThickness.Left - shift + first * cell, 0, 0, 0);
+        ruler.Text = scale.ToString()[(first - start)..];
+    }
+
     readonly TextBox command = new() { PlaceholderText = "Command   ·   f text   ·   g line   ·   upper" };
     readonly TextBlock status = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     string? path;
@@ -92,7 +145,7 @@ sealed partial class Editor : Window
         var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
         footer.Children.Add(mode);
         footer.Children.Add(status);
-        foreach (FrameworkElement child in new FrameworkElement[] { menuRow, bar, text, command, footer, pfline })
+        foreach (FrameworkElement child in new FrameworkElement[] { menuRow, bar, rulerSpace, text, command, footer, pfline })
         {
             Grid.SetRow(child, grid.RowDefinitions.Count);
             grid.RowDefinitions.Add(new RowDefinition { Height = child == text ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
@@ -100,6 +153,17 @@ sealed partial class Editor : Window
         }
         Grid.SetRow(preview, Grid.GetRow(text));
         grid.Children.Add(preview);
+        rulerBand.Child = ruler;
+        grid.Children.Add(rulerBand);
+        foreach (Control surface in new Control[] { text, preview })
+        {
+            surface.SizeChanged += (_, _) => UpdateColumns();
+            surface.Loaded += (_, _) =>
+            {
+                if (EditorScroll(surface) is ScrollViewer viewer)
+                    viewer.ViewChanged += (_, _) => UpdateColumns();
+            };
+        }
         Content = grid;
         UpdateTitle();
         lastText = Plain();
@@ -236,6 +300,11 @@ sealed partial class Editor : Window
             && op[2..].All(char.IsAsciiDigit)))
         {
             EditParagraph(request);
+            return;
+        }
+        if (op is "columns" or "cols")
+        {
+            Columns(tokens.Length == 2 ? tokens[1].Trim() : "");
             return;
         }
         if (op is "retrieve" or "keys" or "key" or "pfline")

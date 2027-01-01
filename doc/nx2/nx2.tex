@@ -1,0 +1,17 @@
+\input{../../../boilerplate/preamble}
+\input{commandpages}
+\begin{document}
+\editorbook{nx2}
+\input{manual}
+\par % Finish the last paragraph before applying the keyboard card's spacing.
+\begingroup
+\titlespacing*{\chapter}{0pt}{0pt}{0pt}
+\renewcommand{\pandocbounded}[1]{\resizebox{.74\linewidth}{!}{#1}}
+\small\singlespacing
+\setlength{\parskip}{3pt}
+\input{card}
+\clearpage
+\endgroup
+\backmatter
+\printindex
+\end{document}

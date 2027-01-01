@@ -21,6 +21,17 @@ X2 also includes some features from VM's XEDIT editor, which was originally writ
 Both NEPM and NX2 here are programmable by Rexx, CREXX and the E macro language. As they share
 the same CREXX engine, there was no reason to leave E macro's out of NX2.
 
+## Editor books
+
+| User’s Guide and Reference | Markdown | PDF |
+| --- | --- | --- |
+| nx2 | [Source](doc/nx2/manual.md) | [Book](doc/nx2/manual.pdf) |
+| T2 | [Source](doc/t2/manual.md) | [Book](doc/t2/manual.pdf) |
+| NEPM | [Source](doc/nepm/manual.md) | [Book](doc/nepm/manual.pdf) |
+
+Run `sh doc/build.sh` to rebuild all three with TextTools. See the
+[book build instructions](doc/BOOKS.md) for individual volumes and fonts.
+
 # nepm — new EPM
 
 A graphical editor inspired by OS/2 EPM. The command processor lives in
@@ -737,6 +748,16 @@ until you reassign it. For paragraph editing, `TS` makes room for new
 text and `TF` reflows from the current line to the next blank line.
 See [Split, join and reflow text](doc/line-commands.md#split-join-and-reflow-text)
 for spacing, indentation and margin options.
+
+### Column ruler in nx2 and nepm
+
+Enter `COLUMNS ON` above the text, `COLUMNS MIDDLE` for a ruler halfway
+down the window, or `COLUMNS OFF` to remove it. `COLS` is the short form.
+With no argument the command toggles the ruler. `TOP` and `MID` also work.
+The setting belongs to the current file or window. Use a monospaced font
+for accurate alignment. The ruler follows horizontal scrolling. In nx2 it
+occupies a separate display row and counts bytes in HEX. In NEPM the middle
+ruler overlays the scrolling document.
 
 ### Editing hexadecimal digits in nx2 and nepm
 

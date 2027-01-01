@@ -55,6 +55,45 @@ proc finish {} {
     if {[lrange [wait] 2 end] ne {0 0}} {error "Editor failed"}
 }
 if {$curses} {
+    # Five data rows plus a ruler. Crossing it must not skip a record.
+    set longline [string repeat x 128]
+    putfile "one\ntwo\nthree\nfour\n$longline"
+    spawn build/$editor $path
+    see $ready
+    command "columns on"
+    see "....+...10....+...20"
+    command "cols middle"
+    see "two"
+    see "....+...10"
+    see "three"
+    send -- "\033OB\033OB!"
+    see "!three"
+    command "5"
+    send -- "\033OF"
+    see "120"
+    command "columns invalid"
+    see "Use COLUMNS ON, MIDDLE or OFF"
+    command "columns off"
+    command "file"
+    finish
+    verify "one\ntwo\n!three\nfour\n$longline"
+    file delete $path
+    putfile [string repeat A 128]
+    spawn build/$editor $path
+    see $ready
+    command "cols"
+    see "....+...10"
+    command "hex on"
+    see "1 |AAA"
+    send -- "\033OF"
+    see "HEX Byte 128"
+    see "120"
+    send -- "6"
+    command "hex off"
+    command "file"
+    finish
+    verify "[string repeat A 127]a"
+    file delete $path
     putfile "..│..\n..│..\n....."
     spawn build/$editor $path
     see $ready

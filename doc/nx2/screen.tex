@@ -1,0 +1,25 @@
+\input{terminal}
+\begin{document}
+\startscreen{80}
+\row{\textcolor{cyan}{\ nx2\ 1/2\ /work/nepm.rexx\gap{48}1:1\ INS\ }}%
+\row{\textcolor{green}{\gap{4}1\ \divider{}}\band{white}{\textcolor{navy}{/}}\textcolor{literal}{*\ nepm\ command\ processor.\ The\ native\ host\ implements\ the\ editing\ primit}\ }%
+\row{\textcolor{line}{\gap{4}2\ \divider{}}\textcolor{keyword}{options}\ levelg\gap{59}}%
+\row{\textcolor{line}{\gap{4}3\ \divider{}}\textcolor{import}{import}\ rxfnsb\gap{60}}%
+\row{\textcolor{line}{\gap{4}4\ \divider{}}\textcolor{keyword}{parse}\ \textcolor{keyword}{arg}\ request\gap{56}}%
+\row{\textcolor{line}{\gap{4}5\ \divider{}}\textcolor{keyword}{parse}\ \textcolor{keyword}{var}\ request\ verb\ rest\gap{46}}%
+\row{\textcolor{line}{\gap{4}6\ \divider{}}verb\ =\ \textcolor{keyword}{translate}(verb)\gap{51}}%
+\row{\textcolor{line}{\gap{4}7\ \divider{}}\textcolor{keyword}{select}\gap{67}}%
+\row{\textcolor{line}{\gap{4}8\ \divider{}}\gap{2}\textcolor{keyword}{when}\ verb\ =\ \textcolor{literal}{'E'}\ |\ verb\ =\ \textcolor{literal}{'EDIT'}\ \textcolor{keyword}{then}\ \textcolor{keyword}{say}\ \textcolor{literal}{'open'}\ rest\gap{19}}%
+\row{\textcolor{line}{\gap{4}9\ \divider{}}\gap{2}\textcolor{keyword}{when}\ verb\ =\ \textcolor{literal}{'S'}\ |\ verb\ =\ \textcolor{literal}{'SAVE'}\ \textcolor{keyword}{then}\ \textcolor{keyword}{say}\ \textcolor{literal}{'save'}\gap{24}}%
+\row{\textcolor{line}{\gap{3}10\ \divider{}}\gap{2}\textcolor{keyword}{when}\ verb\ =\ \textcolor{literal}{'Q'}\ |\ verb\ =\ \textcolor{literal}{'QUIT'}\ \textcolor{keyword}{then}\ \textcolor{keyword}{say}\ \textcolor{literal}{'close'}\gap{23}}%
+\row{\textcolor{line}{\gap{3}11\ \divider{}}\gap{2}\textcolor{keyword}{when}\ verb\ =\ \textcolor{literal}{'N'}\ |\ verb\ =\ \textcolor{literal}{'NEXT'}\ \textcolor{keyword}{then}\ \textcolor{keyword}{say}\ \textcolor{literal}{'next'}\gap{24}}%
+\row{\textcolor{line}{\gap{3}12\ \divider{}}\gap{2}\textcolor{keyword}{when}\ verb\ =\ \textcolor{literal}{'P'}\ |\ verb\ =\ \textcolor{literal}{'PREV'}\ \textcolor{keyword}{then}\ \textcolor{keyword}{say}\ \textcolor{literal}{'prev'}\gap{24}}%
+\row{\textcolor{line}{\gap{3}13\ \divider{}}\gap{2}\textcolor{keyword}{when}\ verb\ =\ \textcolor{literal}{'NEW'}\ \textcolor{keyword}{then}\ \textcolor{keyword}{say}\ \textcolor{literal}{'new'}\gap{39}}%
+\row{\textcolor{line}{\gap{3}14\ \divider{}}\gap{2}\textcolor{keyword}{when}\ verb\ =\ \textcolor{literal}{'F'}\ |\ verb\ =\ \textcolor{literal}{'FIND'}\ \textcolor{keyword}{then}\ \textcolor{keyword}{say}\ \textcolor{literal}{'find'}\ rest\gap{19}}%
+\row{\textcolor{line}{\gap{3}15\ \divider{}}\gap{2}\textcolor{keyword}{when}\ verb\ =\ \textcolor{literal}{'G'}\ |\ verb\ =\ \textcolor{literal}{'GOTO'}\ \textcolor{keyword}{then}\ \textcolor{keyword}{say}\ \textcolor{literal}{'line'}\ rest\gap{19}}%
+\row{\textcolor{line}{\gap{3}16\ \divider{}}\gap{2}\textcolor{keyword}{when}\ verb\ =\ \textcolor{literal}{'LINK'}\ \textcolor{keyword}{then}\ \textcolor{keyword}{say}\ \textcolor{literal}{'link'}\ rest\gap{32}}%
+\row{\gap{80}}%
+\row[bar]{===>\gap{76}}%
+\row{\textcolor{cyan}{\ F1\ Help\ F2\ Split/Join\ F3\ Quit\ F4\ Save\ F5\ Name\ F6\ Edit\ F7\ PgUp\ F8\ PgDn\ F9\ Undo\gap{2}}}%
+\finishscreen
+\end{document}

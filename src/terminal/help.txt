@@ -36,7 +36,7 @@ Backspace       Delete to the left
 Delete          Delete at cursor
 
 SPLITJ toggles a break in place.
-
+COLS ON / MIDDLE / OFF   Ruler
 Function keys
 F1     Help
 F2     Split or join line

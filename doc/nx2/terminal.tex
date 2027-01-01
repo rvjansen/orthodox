@@ -1,0 +1,21 @@
+% Color cells from nx2 terminal captures. Paths shortened to /work for print.
+\documentclass[border=0pt]{standalone}
+\usepackage{fontspec,xcolor}
+\setmonofont{DejaVuSansMono-Bold.ttf}[Ligatures=NoCommon]
+\definecolor{navy}{HTML}{000087}
+\definecolor{bar}{HTML}{008787}
+\definecolor{mark}{HTML}{737373}
+\definecolor{line}{HTML}{B2B2B2}
+\definecolor{keyword}{HTML}{FF8787}
+\definecolor{literal}{HTML}{87FF87}
+\definecolor{import}{HTML}{5FFFFF}
+\pagecolor{navy}
+\newlength{\cell}
+\newcommand{\divider}{\makebox[\cell]{\rule[-3pt]{.65pt}{13pt}}}
+\setlength{\fboxsep}{0pt}
+\newcommand{\gap}[1]{\hspace*{#1\cell}}
+\newcommand{\band}[2]{\colorbox{#1}{\rule[-3pt]{0pt}{13pt}#2}}
+\newcommand{\row}[2][navy]{\hbox{\band{#1}{\makebox[\cols\cell][l]{#2}}}}
+\newcommand{\startscreen}[1]{\def\cols{#1}\ttfamily\settowidth{\cell}{0}%
+  \color{white}\vbox\bgroup\offinterlineskip}
+\newcommand{\finishscreen}{\egroup}

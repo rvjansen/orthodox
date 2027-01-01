@@ -8,3 +8,4 @@
 /windows/bin/
 /windows/obj/
 /linux/__pycache__/
+/doc/*/tex/book/

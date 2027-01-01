@@ -42,6 +42,7 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
   oldest = .int[]
   newest = .int[]
   saved = .int[]
+  rulers = .int[]
   masks = .string[]
   mask = ""
   preview = ""
@@ -232,7 +233,13 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
       end
     end
     if termsize(handle,width,height) < 0 then leave
-    page = max(1,height-4)
+    ruler = rulers[id]
+    if height < 7 then ruler = 0
+    page = max(1,height-4-(ruler > 0))
+    /* Rows above the ruler retain their old screen coordinates. */
+    splitRow = page
+    if ruler = 1 then splitRow = 0
+    if ruler = 2 then splitRow = page <idiv> 2
     top = max(row-page+1,min(top,row))
     gutter = max(5,length(count))+2
     area = max(1,width-gutter-1)
@@ -266,7 +273,7 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
         ptop = max(prow-page+1,min(ptop,prow))
         if mask = "HEX" then do
           hexcol = max(1,min(hexcol,pstarts[prow+1]-pstarts[prow]-1))
-          hexscroll = max(0,hexcol-width+1,min(hexscroll,hexcol-1))
+          hexscroll = max(0,hexcol-area,min(hexscroll,hexcol-1))
         end
         do pn = 1 to page
           pline = ptop+pn-1
@@ -274,10 +281,12 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
           if pline <= pcount then pslice = substr(preview,pstarts[pline],pstarts[pline+1]-pstarts[pline]-1)
           pselected = pmark > 0 & pline >= min(prow,pmark) & pline <= max(prow,pmark)
           if mask = "HEX" then do
-            pslice = substr(pslice,hexscroll+1)
+            number = ""
+            if pline <= pcount & (pline-1) <mod> 3 = 0 then number = ((pline-1) <idiv> 3+1) as .string
+            pslice = right(number,gutter-2) || " |" || substr(pslice,hexscroll+1)
             pselected = pline = prow
           end
-          call paint frame,pn+1,left(displaytext(pslice),width-1),pselected
+          call paint frame,pn+1+(pn>splitRow),left(displaytext(pslice),width-1),pselected
         end
       end
       else do n = 1 to page
@@ -288,15 +297,16 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
           lastMarked[n] = selected
           lastActive[n] = active
           painted[n] = line
-          call paint frame,n+1,"",0
+          screenRow = n+(n>splitRow)
+          call paint frame,screenRow+1,"",0
           if line <= count then do
-            call rxcurses..mvaddstr n,0,right(line,gutter-2)
-            call nxnative..gutter n,active,gutter
+            call rxcurses..mvaddstr screenRow,0,right(line,gutter-2)
+            call nxnative..gutter screenRow,active,gutter
             size = starts[line+1]-starts[line]-1
             slice = substr(buffer,starts[line],size)
             edge = -1
             if selected then edge = first
-            call nxnative..draw n,gutter,scroll,slice,starts[line]-1,edge,last
+            call nxnative..draw screenRow,gutter,scroll,slice,starts[line]-1,edge,last
           end
         end
       end
@@ -305,7 +315,18 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
       cursorX = cell-scroll+gutter+1
       if mask <> "" then do
         cursorY = prow-ptop+2
-        cursorX = hexcol-hexscroll
+        cursorX = hexcol-hexscroll+gutter
+      end
+      if ruler > 0 then do
+        inset = gutter
+        offset = scroll
+        if mask = "HEX" then offset = hexscroll
+        else if mask <> "" then do
+          inset = 0
+          offset = 0
+        end
+        call paint frame,splitRow+2,copies(" ",inset) || columnscale(offset,width-inset-1),8
+        if cursorY > splitRow+1 then cursorY = cursorY+1
       end
       promptText = ""
       prefix = "===> "
@@ -387,6 +408,18 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
     end
     op = lower(word(request,1))
     param = strip(substr(request,length(op)+1))
+    if op = "columns" | op = "cols" then do
+      select
+        when param = "" then rulers[id] = (rulers[id] = 0)
+        when lower(param) = "off" then rulers[id] = 0
+        when lower(param) = "on" | lower(param) = "top" then rulers[id] = 1
+        when lower(param) = "middle" | lower(param) = "mid" then rulers[id] = 2
+        otherwise notice = "Use COLUMNS ON, MIDDLE or OFF"
+      end
+      oldwidth = 0
+      typing = 0
+      iterate
+    end
     if op = "retrieve" then do
       if param <> "" & param <> "-" & param <> "+" then notice = "Use RETRIEVE or RETRIEVE +"
       else if historySize = 0 then notice = "Command history empty"
@@ -776,7 +809,7 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
         oldanchor = anchor
         oldfinish = finish
         xWidth = width
-        xHeight = height
+        xHeight = page+4
         xTop = top
         xScroll = scroll
         macroMask = mask

@@ -12,6 +12,14 @@ with TemporaryDirectory() as directory:
     path = Path(directory) / "two words.txt"
     path.write_bytes("one\r\nCafé two\r\n".encode())
     window = Editor(app, path)
+    for action in ("columns on", "cols middle", "columns off"):
+        window.command.set_text(action)
+        window.execute(window.command)
+        assert window.ruler.get_visible() == (action != "columns off")
+        assert not window.buffer.get_modified()
+        if action != "columns off":
+            assert window.ruler.get_text().startswith("....+...10")
+            assert (window.ruler.get_valign() == Gtk.Align.CENTER) == (action == "cols middle")
     for request in ("key F12 = retrieve", "key F11 = retrieve +", "key F5", "key F6"):
         window.command.set_text(request)
         window.execute(window.command)

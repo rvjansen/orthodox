@@ -23,6 +23,13 @@ sealed partial class Editor
             }
             for (int i = 0; !text.IsLoaded && i < 250; i++) await Task.Delay(20);
             Check(text.IsLoaded, "Editor did not load");
+            string beforeRuler = Plain();
+            await Execute("columns on");
+            Check(ruler.Text.StartsWith("....+...10") && rulerSpace.Visibility == Visibility.Visible, "Top ruler");
+            await Execute("cols middle");
+            Check(rulerBand.VerticalAlignment == VerticalAlignment.Center, "Middle ruler");
+            await Execute("columns off");
+            Check(rulerBand.Visibility == Visibility.Collapsed && Plain() == beforeRuler, "Hide ruler");
             foreach (var theme in new[] { "Light", "Dark" })
             {
                 preferences = new Preferences(Appearance: theme);
