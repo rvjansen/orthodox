@@ -434,7 +434,8 @@ A nonzero macro return code discards the buffer changes. To read arguments,
 declare `arg argv = .string[]` immediately after the procedure header.
 The host supplies the source path in `argv[1]` and the argument string in
 `argv[2]`.
-=======
+
+
 ### Line filters in macros
 
 X2 macros in both editors can issue `X ALL`, `F 'text' ALL`, `ALL /text/`,
