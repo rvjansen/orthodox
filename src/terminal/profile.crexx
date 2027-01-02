@@ -54,6 +54,14 @@ defineoption: procedure = .string
   if value = "" then return "Missing value for" option
   select
     when wordpos(option,"PFLINE A-PFLINE C-PFLINE S-PFLINE") > 0 then nop
+    when option = "PALETTE" then do
+      value = upper(value)
+      if value <> "EPM" & value <> "SOLARIZED" then return "Use EPM or SOLARIZED for PALETTE"
+    end
+    when option = "APPEARANCE" then do
+      value = upper(value)
+      if value <> "SYSTEM" & value <> "LIGHT" & value <> "DARK" then return "Use SYSTEM, LIGHT or DARK for APPEARANCE"
+    end
     when word(option,1) = "COLOUR" | word(option,1) = "COLOR" then do
       areaName = word(option,2)
       if words(option) <> 2 | wordpos(areaName,"ALT_KEYWORDS BROWSE_DATA COMMAND COMMAND_STACK COMMENT DATA FILENAME PFLINE HIGHLIGHT KEYWORDS MARK MESSAGE MOD_FILENAME QUOTES SHADOW_CURSOR STATUS TOFEOF") = 0 then return "Unknown colour area" areaName
@@ -180,10 +188,20 @@ pcColour: procedure = .int
   if name = "LIGHTMAGENTA" then name = "LIGHTPINK"
   return wordpos(name,"BLACK BLUE GREEN CYAN RED PINK BROWN LIGHTGREY DARKGREY LIGHTBLUE LIGHTGREEN LIGHTCYAN LIGHTRED LIGHTPINK YELLOW WHITE")-1
 
+loadcolours: procedure = .void
+  arg config = .string, ext = .string, expose solar = .int, expose followSystem = .int, expose dark = .int
+  solar = setting(config,ext,"PALETTE","EPM") = "SOLARIZED"
+  appearance = setting(config,ext,"APPEARANCE","SYSTEM")
+  followSystem = solar & appearance = "SYSTEM"
+  dark = appearance = "DARK"
+  if followSystem then dark = nxnative..systemdark()
+  call applycolours config,ext,solar,dark
+  return
+
 applycolours: procedure = .void
-  arg config = .string, ext = .string
+  arg config = .string, ext = .string, solar = .int, dark = .int
   areas = "DATA MARK COMMAND STATUS MESSAGE HIGHLIGHT DATA PFLINE FILENAME MOD_FILENAME"
-  call nxnative..palette 0,-1,-1
+  call nxnative..palette 0,solar,dark
   do i = 1 to words(areas)
     pair = setting(config,ext,"COLOUR" word(areas,i),"")
     if pair <> "" then call nxnative..palette i,word(pair,1) as .int,word(pair,2) as .int

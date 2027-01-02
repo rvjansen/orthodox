@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import subprocess
+import threading
 import sys
 
 import gi
@@ -519,6 +520,33 @@ class Editor(Gtk.ApplicationWindow):
             return False
         return True
 
+    def shell_command(self, command):
+        if not command:
+            raise ValueError("Use OS command or !command")
+        directory = self.path.parent if self.path else None
+        self.status.set_text("Running OS command…")
+
+        def display(title, output):
+            self.status.set_text(title)
+            popup = Gtk.Window(title=title, transient_for=self, modal=True,
+                               default_width=640, default_height=400)
+            view = Gtk.TextView(editable=False, monospace=True, cursor_visible=False)
+            view.get_buffer().set_text(output.replace("\0", "�"))
+            popup.set_child(Gtk.ScrolledWindow(child=view))
+            popup.present()
+            return GLib.SOURCE_REMOVE
+
+        def run():
+            try:
+                result = subprocess.run(["/bin/sh", "-c", command], cwd=directory,
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, errors="replace")
+                GLib.idle_add(display, f"OS exit {result.returncode}", result.stdout)
+            except OSError as error:
+                GLib.idle_add(display, "OS command failed", str(error))
+
+        threading.Thread(target=run, daemon=True).start()
+
     def execute(self, entry, binding=None):
         request = binding or entry.get_text().strip()
         if self.busy or not request:
@@ -537,6 +565,9 @@ class Editor(Gtk.ApplicationWindow):
         entry.set_text("")
         self.view.grab_focus()
         try:
+            if name == "os" or request.startswith("!"):
+                self.shell_command(arg if name == "os" else request[1:].strip())
+                return
             if name == "splitj" or (name[:2] in ("ts", "tf") and (len(name) == 2 or name[2:].isdigit())):
                 if self.visibility:
                     raise ValueError("Leave the preview before editing lines")

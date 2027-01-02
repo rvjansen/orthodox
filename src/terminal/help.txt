@@ -34,7 +34,7 @@ Ctrl-J          Insert blank line
 Insert          Insert / overwrite
 Backspace       Delete to the left
 Delete          Delete at cursor
-
+OS command or !command   Run shell
 SPLITJ toggles a break in place.
 COLS ON / MIDDLE / OFF   Ruler
 Function keys

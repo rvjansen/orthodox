@@ -91,6 +91,11 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
   wrapSearch = 1
   handle = termopen()
   if handle < 0 then return 1
+  /* A directory argument opens FILELIST before the first buffer exists. */
+  solar = 0
+  followSystem = 0
+  dark = 0
+  call loadcolours profileData,ext,solar,followSystem,dark
   do i = 1 to max(1,argv[0])
     filename = ""
     if i <= argv[0] then filename = argv[i]
@@ -186,7 +191,7 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
     end
     if profileChanged | ext <> extension(path[id]) | syntaxOn[id] < 0 then do
       ext = extension(path[id])
-      call applycolours profileData,ext
+      call loadcolours profileData,ext,solar,followSystem,dark
       oldwidth = 0
       syntaxDefault = "ON"
       if upper(setting(profileData,ext,"HIGHLIGHT_KEYWORD","")) = "_RESET" then syntaxDefault = "OFF"
@@ -196,6 +201,14 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
       if syntaxOn[id] < 0 then syntaxOn[id] = setting(profileData,ext,"SYNTAX",syntaxDefault) = "ON"
       profileChanged = 0
       reload = 1
+    end
+    else if followSystem then do
+      detected = nxnative..systemdark()
+      if detected <> dark then do
+        dark = detected
+        call applycolours profileData,ext,solar,dark
+        oldwidth = 0
+      end
     end
     recolour = rebuild | reload | syntaxPath \== path[id] | engine = 1
     if recolour then do
@@ -360,7 +373,10 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
       call paint frame,height,left(status,width-1),8
     end
     if present(handle,frame,cursorY,cursorX) < 0 then leave
-    kind = readkey(handle,event,engine=1)
+    waitMillis = -1
+    if followSystem then waitMillis = 1000
+    if engine = 1 then waitMillis = 80
+    kind = readkey(handle,event,waitMillis)
     if kind = 8 | (kind < 0 & kind > -5) then leave
     if kind = 4 | kind = 0 then iterate
     notice = ""
@@ -408,6 +424,17 @@ main: procedure = .int expose boxMode ring total current serial listEntry path s
     end
     op = lower(word(request,1))
     param = strip(substr(request,length(op)+1))
+    if op = "os" | left(request,1) = "!" then do
+      if left(request,1) = "!" then param = strip(substr(request,2))
+      if param = "" then notice = "Use OS command or !command"
+      else do
+        exitCode = nxnative..shellcommand(param)
+        notice = "OS exit" exitCode
+        oldwidth = 0
+      end
+      typing = 0
+      iterate
+    end
     if op = "columns" | op = "cols" then do
       select
         when param = "" then rulers[id] = (rulers[id] = 0)

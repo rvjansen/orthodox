@@ -3,28 +3,36 @@
 openbuffer: procedure = .string expose ring total current serial listEntry path savedPath original text point ending exists syntaxOn
   arg filename = .string, resume = .int
   entry = ""
-  if filename <> "" then do
-    requested = filename
-    if resume = 0 then requested = rxfs..abspath(homepath(filename))
-    filename = nxnative..filelist(requested,resume)
-    if resume | filename \== requested then entry = filename
-    if filename = "" then return ""
-    if filename = "!" then return "Cannot read directory"
-    filename = rxfs..abspath(filename)
-    do i = 1 to total
-      if path[ring[i]] == filename then do
-        if entry <> "" then listEntry[ring[i]] = entry
-        current = i
-        return ""
-      end
-    end
-  end
+  failure = ""
   content = ""
   disk = ""
   eol = ""
   found = 0
-  failure = loadfile(filename,disk,content,eol,found)
-  if failure <> "" then return failure
+  do forever
+    if filename <> "" then do
+      requested = filename
+      if resume = 0 then requested = rxfs..abspath(homepath(filename))
+      filename = nxnative..filelist(requested,resume,failure)
+      if resume | filename \== requested then entry = filename
+      if filename = "" then return ""
+      if filename = "!" then return "Cannot read directory"
+      filename = rxfs..abspath(filename)
+      do i = 1 to total
+        if path[ring[i]] == filename then do
+          if entry <> "" then listEntry[ring[i]] = entry
+          current = i
+          return ""
+        end
+      end
+    end
+    if nxnative..binaryprefix(filename) then failure = "Binary file - expected UTF-8 text"
+    else failure = loadfile(filename,disk,content,eol,found)
+    if failure = "" then leave
+    if entry = "" then return failure
+    /* Resume at the rejected entry without changing the open buffer ring. */
+    filename = entry
+    resume = 1
+  end
   serial = serial+1
   total = total+1
   current = total

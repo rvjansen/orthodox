@@ -2,9 +2,13 @@ ifeq ($(shell uname -s),Linux)
 .DEFAULT_GOAL := nx2
 plugin_flags = -shared -pthread
 curses_lib = -lncursesw
+ifneq ($(shell pkg-config --exists 'gio-2.0 >= 2.40' 2>/dev/null && echo yes),)
+nx_appearance_flags = -DNX_HAVE_GIO $(shell pkg-config --cflags gio-2.0)
+curses_lib += $(shell pkg-config --libs gio-2.0)
+endif
 else
 plugin_flags = -bundle
-curses_lib = -lncurses
+curses_lib = -lncurses -framework CoreFoundation
 endif
 
 app = build/nepm.app/Contents
@@ -103,7 +107,7 @@ build/curses-build/rxcurses.rxplugin: tools/build-crxcurses.sh tools/crexx-paths
 	sh $<
 
 build/rxnxnative.rxplugin: src/terminal/nxnative.c src/terminal/filelist.h src/terminal/nxsession.h src/terminal/nxwire.h tools/build-nxnative.sh tools/crexx-paths.sh keywords.h $(syntax_objects) tools/nx2-manifest.h
-	sh tools/build-nxnative.sh
+	sh tools/build-nxnative.sh $(nx_appearance_flags)
 	$(CXX) $(plugin_flags) build/nxnative.o $(syntax_objects) $(curses_lib) -o $@
 
 # rxas can leave identical bytecode older than a rebuilt plugin.

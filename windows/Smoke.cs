@@ -23,6 +23,9 @@ sealed partial class Editor
             }
             for (int i = 0; !text.IsLoaded && i < 250; i++) await Task.Delay(20);
             Check(text.IsLoaded, "Editor did not load");
+            var shell = await ShellOutput("echo MiX & echo err 1>&2 & exit /b 7", dir.FullName);
+            Check(shell.Code == 7 && shell.Output.Contains("MiX") && shell.Output.Contains("err"),
+                  "OS command output or status");
             string beforeRuler = Plain();
             await Execute("columns on");
             Check(ruler.Text.StartsWith("....+...10") && rulerSpace.Visibility == Visibility.Visible, "Top ruler");

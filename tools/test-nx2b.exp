@@ -55,6 +55,70 @@ proc finish {} {
     if {[lrange [wait] 2 end] ne {0 0}} {error "Editor failed"}
 }
 if {$curses} {
+    # Match the SGR background of the data area, independent of OS appearance.
+    set pf "$dir/theme.pro"
+    set f [open $pf w]
+    puts $f "palette = Solarized\nappearance = light"
+    close $f
+    putfile "plain text"
+    foreach {program capability light dark} {
+        iTerm.app ""        48;2;253;246;227m 48;2;0;43;54m
+        xterm     truecolor 48;2;253;246;227m 48;2;0;43;54m
+        xterm     ""        48;5;230m         48;5;234m
+    } {
+        # Directory startup paints FILELIST before any file has been opened.
+        spawn env TERM_PROGRAM=$program COLORTERM=$capability build/$editor --profile $pf $dir
+        see "FILELIST"
+        see $light
+        see "F3=Exit"
+        send -- "\033OB\r"
+        see "plain text"
+        see $ready
+        send -- "\033OR"
+        see "FILELIST"
+        see $light
+        send -- "\033OR"
+        finish
+        spawn env TERM_PROGRAM=$program COLORTERM=$capability build/$editor --profile $pf $path
+        see $light
+        see $ready
+        command "set appearance = dark"
+        see $dark
+        see "Setting updated"
+        command "set appearance = unknown"
+        see "Use SYSTEM, LIGHT or DARK"
+        command "set appearance = system"
+        see "Setting updated"
+        after 1100
+        command "set palette = epm"
+        see "48;5;18m"
+        see "Setting updated"
+        send -- "\021"
+        finish
+    }
+    file delete $pf
+    # Explicit shell escapes preserve quoted spaces, unsaved edits and undo.
+    putfile "original"
+    spawn build/$editor $path
+    see $ready
+    send -- "X"
+    command "OS printf 'MiX  Case' | tr a-z A-Z"
+    see "MIX  CASE"
+    see "Exit 0  Press any key"
+    send -- " "
+    see "Xoriginal"
+    see $ready
+    command "!printf failed >&2; exit 7"
+    see "Exit 7  Press any key"
+    send -- " "
+    see "OS exit 7"
+    see $ready
+    command "!"
+    see "Use OS command or !command"
+    command undo
+    command file
+    finish
+    verify "original"
     # Five data rows plus a ruler. Crossing it must not skip a record.
     set longline [string repeat x 128]
     putfile "one\ntwo\nthree\nfour\n$longline"
@@ -108,6 +172,38 @@ if {$curses} {
     command file
     finish
     verify "┌─┼─┐\n│.│.│\n└───┘"
+    # Reject binary archives before decoding. Both early rejection and a
+    # later text validation error should preserve the FILELIST selection.
+    set dump "$dir/db.dump"
+    set f [open $dump wb]
+    puts -nonewline $f "PGDMP\x01\x0e\x00\xff"
+    seek $f 88219674
+    puts -nonewline $f "\x00"
+    close $f
+    set f [open "$dir/err.txt" wb]
+    puts -nonewline $f "mixed\r\ntext\n"
+    close $f
+    putfile "valid document"
+    spawn build/$editor $dump
+    see "Binary file"
+    expect eof
+    if {[lrange [wait] 2 end] ne {0 1}} {error "Unexpected binary file exit"}
+    spawn build/$editor $dir
+    see "FILELIST"
+    see "F3=Exit"
+    send -- "\033OB\r"
+    see "Binary file"
+    send -- "\033OB\r"
+    see "mixed line endings"
+    send -- "\033OB\r"
+    see "valid document"
+    see $ready
+    send -- "\033OR"
+    see "FILELIST"
+    send -- "\033OR"
+    finish
+    if {[file size $dump] != 88219675} {error "Archive size changed"}
+    file delete $dump "$dir/err.txt"
     file mkdir "$dir/subfolder"
     putfile "chosen file"
     spawn build/$editor $dir

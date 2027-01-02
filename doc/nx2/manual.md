@@ -69,7 +69,7 @@ Look just above the function keys at the foot of the screen. The arrow marks the
 
 Now press **F1**. On a Mac you may have to hold down **Fn** as well.
 
-![Help with the index on the left and first steps on the right](../../docs/screenshots/nx2-help.png)
+![Help with the index on the left and first steps on the right](images/help-index.png)
 
 Press **4** to read about marks. Turn a page with **PgDn** and go back with **PgUp**. **Home** brings back the index. In a narrow window the two parts appear one above the other. Use **Up** and **Down** to scroll.
 
@@ -270,6 +270,8 @@ Enter `E .` to see the directory in which you started nx2. You can also start th
 Move the highlight with the arrow keys. Press **Enter** or **E** on a directory to look inside. **Backspace** goes up one level. **F7** and **F8** page through long lists.
 
 Open an ordinary file. Save it with **F4** if you have changed it and wish to keep the changes. You are still editing the file. Close it with **F3** and you will find yourself back in the directory with the same entry selected.
+
+If nx2 cannot open a file as UTF-8 text, FILELIST shows the error at the bottom and keeps the selected row. Choose another file or press **F3**.
 
 Press **Esc** or **F3** in FILELIST to return to the editor. If there are no files open, you leave nx2.
 
@@ -1920,6 +1922,33 @@ Leading and trailing space and an enclosing pair of double quotes are removed. A
 
 **See also**  [EDIT](#cmd-edit), [NEXT](#cmd-next), [PREV](#cmd-prev)
 
+## OS {#cmd-os}
+
+<!--index:OS-->
+
+Purpose
+:   Run a shell command in the terminal and return to the editor.
+
+Type
+:   Internal command
+
+Default PF
+:   Unassigned
+
+Format
+:   `OS command` or `!command`
+
+**Example**
+
+    OS git status
+    ! rxc program.crexx
+
+**Remarks**
+
+Save first if the command needs your latest changes. The shell starts in the directory where you launched nx2. Each command runs in a fresh shell. Press any key after the exit code appears to resume editing. A zero code usually means success.
+
+**See also**  [SAVE](#cmd-save), [RETRIEVE](#cmd-retrieve)
+
 ## PAGEDOWN {#cmd-pagedown}
 
 <!--index:PAGEDOWN-->
@@ -2455,6 +2484,8 @@ Format
 Press Tab in an empty document to insert four spaces. With wrapping off, a search stops when it reaches the end of the file.
 
 **Remarks**
+
+Use `SET PALETTE = SOLARIZED` to follow the desktop appearance. Choose `SET APPEARANCE = LIGHT` or `SET APPEARANCE = DARK` to keep one appearance. Use `SET APPEARANCE = SYSTEM` to resume automatic switching. With a 256-colour terminal description, iTerm2 and ncurses terminals advertising true colour use the same Solarized RGB values as nepm. Other terminals approximate them. Use `SET PALETTE = EPM` to restore the classic palette.
 
 TABSIZE accepts 1 through 32. INSERT, WRAP and SYNTAX accept ON or OFF. Extension-specific settings take precedence. In a profile write the assignment itself, for example TABSIZE = 4.
 

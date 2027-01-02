@@ -73,7 +73,26 @@ static void list_text(WINDOW *win, int y, int x, int width, const char *value) {
     free(safe);
 }
 
-static char *browse_files(char *dir, const char *selected) {
+/* Avoid loading an entire archive into the VM just to reject it as text.
+   loadfile still validates the full contents when the prefix looks textual. */
+PROCEDURE(binary_prefix) {
+    const char *path = GETSTRING(ARG0);
+    struct stat info;
+    int binary = 0;
+    if (!stat(path,&info) && S_ISREG(info.st_mode)) {
+        FILE *in = fopen(path,"rb");
+        if (in) {
+            unsigned char prefix[8192];
+            size_t n = fread(prefix,1,sizeof prefix,in);
+            binary = memchr(prefix,0,n) != NULL;
+            fclose(in);
+        }
+    }
+    SETINT(RETURN,binary);
+    RESETSIGNAL
+}
+
+static char *browse_files(char *dir, const char *selected, const char *message) {
     FileRow *rows = NULL;
     int count = read_rows(dir, &rows);
     if (count < 0) { free(dir); return NULL; }
@@ -86,7 +105,6 @@ static char *browse_files(char *dir, const char *selected) {
         for (int i = 0; i < count; ++i)
             if (!strcmp(rows[i].name, selected)) { pos = i + 1; break; }
     }
-    const char *message = "";
     for (;;) {
         int h, w;
         getmaxyx(win, h, w);
@@ -207,7 +225,7 @@ PROCEDURE(file_list) {
         }
         size_t len = strlen(dir);
         while (len > 1 && dir[len-1] == '/' && dir[len-2] != ':') dir[--len] = 0;
-        char *choice = browse_files(dir, selected);
+        char *choice = browse_files(dir, selected, GETSTRING(ARG2));
         SETSTRING(RETURN, choice ? choice : "!");
         free(choice);
     }

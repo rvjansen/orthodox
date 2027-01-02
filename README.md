@@ -38,7 +38,7 @@ A graphical editor inspired by OS/2 EPM. The command processor lives in
 `nepm.rexx`. Swift and AppKit provide native document windows, text editing,
 undo, file panels and highlighting. Each command runs in a fresh cREXX VM.
 
-![nepm on macOS editing its own nepm.rexx command processor with EPM syntax colours](docs/screenshots/nepm-macos.png)
+![nepm on macOS editing its own nepm.rexx command processor in Solarized Dark](docs/screenshots/nepm-macos.png)
 
 ## T2
 
@@ -325,6 +325,27 @@ After the first parse, unchanged text keeps its colours while you type.
 If middleware or the parser is unavailable, **EPM fallback** appears. Use
 `syntax reload` to retry. Run `ninja smoke` followed by
 `build/check --smoke --dslsh` for the AppKit parser test with the default profile.
+
+## Shell commands in nx2 and nepm
+
+Press Esc, enter `OS` followed by a command, and press Return. The
+shorthand `!` accepts a command with or without a space.
+
+```text
+os git status
+!pwd
+! rxc program.crexx
+```
+
+nx2 runs the command in the directory where you started the editor.
+When it finishes, press any key to return. nepm uses the current file's
+directory (the application working directory for an untitled file)
+and shows output and the exit code in a separate window. Use noninteractive
+commands in nepm. On Windows use `!cd` to print the directory.
+
+Each invocation uses a fresh shell (`/bin/sh` on macOS and Linux,
+`cmd.exe` on Windows). Save first if the command needs your latest edits.
+Only run trusted commands. The editor keeps command lines in its recall history.
 
 ## X2 macros in both editors
 
@@ -841,7 +862,7 @@ Try the supplied [example](nx2.pro.example) without changing your defaults.
 nx2 reads `~/.nx2.pro` on startup if present. `NX2_PROFILE` selects another
 file. `--profile path` or `/P path` overrides that choice for one session.
 Use `--no-profile` for built-in settings. These are plain text files using
-a subset of X2 profile syntax. Keep shared syntax engine and palette
+a subset of X2 profile syntax. Keep shared syntax engine and token colour
 settings in `nepm.pro` and `~/.nepm.pro`.
 
 ```text
@@ -866,6 +887,30 @@ still display at eight-column stops. `EXTENSION = txt` applies subsequent
 settings to .txt buffers. `EXTENSION = *` resumes global definitions.
 Extension settings take precedence over global values. Blank lines and
 lines starting with `*` or `//` are ignored.
+
+To follow the desktop appearance with nepm's Solarized colours, add
+these lines before any `EXTENSION` section in `~/.nx2.pro`.
+
+```text
+PALETTE = SOLARIZED
+APPEARANCE = SYSTEM
+```
+
+Use `profile reload` to apply changes. For a temporary change, enter
+`set palette = solarized` then `set appearance = light` or
+`set appearance = dark`. Solarized defaults to `SYSTEM`. The default
+`PALETTE = EPM` keeps the classic blue screen. Explicit `COLOUR`
+assignments override the corresponding screen areas in either palette.
+Both palettes support EPM and DSLSH highlighting.
+
+With a 256-colour ncurses entry, nx2 sends Solarized RGB colours directly
+in iTerm2 and terminals advertising `COLORTERM=truecolor` or `24bit`.
+Other terminals use the closest available indexed colours. In the main editor,
+`SYSTEM` checks macOS appearance, the Windows app theme or the GNOME
+colour scheme about once a second. On Linux, install the GIO development
+files and pkg-config before building for GNOME support. When no desktop
+setting is available, nx2 tries the terminal's `COLORFGBG` background
+index and otherwise uses dark mode.
 
 Press Esc to enter any of these commands.
 
@@ -909,7 +954,9 @@ Load the included [EOS2 sample](eos2.pro) from the project directory.
 You can also enter `profile eos2.pro` after pressing Esc. Use
 `profile reset` for the standard nx2 layout. Loading the sample only affects the current nx2 session.
 
-![nx2 editing longest.x with the EOS2 profile, amber command line and remapped function keys](docs/screenshots/nx2-eos2.png)
+The screenshot uses the EOS2 bindings with the sample’s explicit colour assignments omitted so Solarized Dark stays visible.
+
+![nx2 editing longest.x with EOS2 key bindings and Solarized Dark colours](docs/screenshots/nx2-eos2.png)
 
 | EOS2 key | Action |
 | --- | --- |

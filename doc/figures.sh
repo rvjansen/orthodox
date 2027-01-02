@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-for asset in nx2/keyboard.tex nx2/screen.tex nx2/hex.tex t2/keyboard.tex nx2/images/*.tex; do
+for asset in nx2/keyboard.tex t2/keyboard.tex; do
   (
     book=${asset%%/*}
     cd "$book"

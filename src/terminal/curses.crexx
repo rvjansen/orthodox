@@ -97,10 +97,10 @@ readpaste: procedure = .int
   return kind
 
 readkey: procedure = .int
-  arg handle = .int, expose event = .string, pending = .int
-  if pending then call rxcurses..timeout 80
+  arg handle = .int, expose event = .string, waitMillis = .int
+  if waitMillis > 0 then call rxcurses..timeout waitMillis
   event = rxcurses..getch()
-  if pending then do
+  if waitMillis > 0 then do
     call rxcurses..timeout -1
     if event == "" then return 0
   end

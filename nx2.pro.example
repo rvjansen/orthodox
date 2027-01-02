@@ -5,6 +5,10 @@ WRAP = ON
 SYNTAX = ON
 TABSIZE = 2
 
+* Uncomment both lines for Solarized. Choose SYSTEM, LIGHT or DARK.
+* PALETTE = SOLARIZED
+* APPEARANCE = SYSTEM
+
 * C- and A- mean Ctrl and Alt. The terminal must send the key.
 KEY C-G = CmdText goto
 KEY A-T = macro date iso

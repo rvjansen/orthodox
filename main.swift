@@ -64,6 +64,22 @@ func run(_ program: String, _ args: [String], input: String = "") throws -> Stri
     return try invoke("rxvm", [file.path] + args)
 }
 
+// OS commands operate on saved files, independently of the macro VM.
+func shellOutput(_ command: String, in directory: URL?) throws -> (Int32,String) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath:"/bin/sh")
+    process.arguments = ["-c",command]
+    process.currentDirectoryURL = directory
+    process.standardInput = FileHandle.nullDevice
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = pipe
+    try process.run()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return (process.terminationStatus,String(decoding:data,as:UTF8.self))
+}
+
 struct XEdit {
     let text: String
     let offset: Int
@@ -693,6 +709,7 @@ final class EditorWindow: NSWindow {
         alert.informativeText = """
         Press Esc for the command line. Return runs a command. ↑ and ↓ recall commands.
 
+        os command / !command     Run a shell command
         keys        Show function keys
         key F12 = retrieve     Recall older commands
         key F11 = retrieve +   Recall newer commands
@@ -1095,6 +1112,34 @@ final class EditorWindow: NSWindow {
     func execute(_ request: String) throws {
         let tokens = request.split(separator:" ",maxSplits:1)
         let op = tokens.first?.lowercased() ?? ""
+        if op == "os" || op.hasPrefix("!") {
+            let line = request.trimmingCharacters(in:.whitespaces)
+            let shell = line.dropFirst(op == "os" ? 2 : 1).trimmingCharacters(in:.whitespaces)
+            guard !shell.isEmpty else { throw Failure("Use OS command or !command") }
+            let directory = fileURL?.deletingLastPathComponent()
+            status.stringValue = "Running OS command…"
+            DispatchQueue.global().async {
+                let result = Result { try shellOutput(shell,in:directory) }
+                DispatchQueue.main.async {
+                    do {
+                        let (code,output) = try result.get()
+                        self.status.stringValue = "OS exit \(code)"
+                        let alert = NSAlert()
+                        alert.messageText = self.status.stringValue
+                        let scroll = NSScrollView(frame:NSRect(x:0,y:0,width:580,height:320))
+                        let list = NSTextView(frame:scroll.bounds)
+                        list.isEditable = false
+                        list.font = .monospacedSystemFont(ofSize:13,weight:.regular)
+                        list.string = output
+                        scroll.hasVerticalScroller = true
+                        scroll.documentView = list
+                        alert.accessoryView = scroll
+                        alert.runModal()
+                    } catch { self.presentError(error) }
+                }
+            }
+            return
+        }
         if Paragraph.handles(op) {
             guard view.isEditable else { throw Failure("Document is read-only") }
             let original = view.string
@@ -1225,6 +1270,11 @@ final class EditorWindow: NSWindow {
         default: throw Failure(arg)
         }
     }
+}
+
+if CommandLine.arguments.contains("--test") || CommandLine.arguments.contains("--smoke") {
+    let (code, output) = try shellOutput("printf 'MiX  Case' | cat; printf err >&2; exit 7",in:nil)
+    precondition(code == 7 && output == "MiX  Caseerr")
 }
 
 if CommandLine.arguments.contains("--test") {

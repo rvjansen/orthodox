@@ -5,8 +5,16 @@
 #endif
 #ifdef _WIN32
 #include "winprocess.h"
+#include <conio.h>
 #undef MOUSE_MOVED
 #endif
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#elif defined(NX_HAVE_GIO)
+#include <gio/gio.h>
+#endif
+#include <time.h>
+#include <stdio.h>
 #include <wchar.h>
 #include <ncurses.h>
 #include <stdlib.h>
@@ -46,6 +54,88 @@ PROCEDURE(convert_eol) {
 }
 
 
+/* Only queried for Solarized SYSTEM. Cache across keystrokes and parser polls. */
+static int desktop_dark(void) {
+#ifdef __APPLE__
+    CFPreferencesSynchronize(kCFPreferencesAnyApplication,kCFPreferencesCurrentUser,kCFPreferencesAnyHost);
+    CFPropertyListRef style = CFPreferencesCopyValue(CFSTR("AppleInterfaceStyle"),
+        kCFPreferencesAnyApplication,kCFPreferencesCurrentUser,kCFPreferencesAnyHost);
+    if (!style) return 0;
+    int dark = CFEqual(style,CFSTR("Dark"));
+    CFRelease(style);
+    return dark;
+#elif defined(_WIN32)
+    DWORD light, size = sizeof light;
+    if (RegGetValueA(HKEY_CURRENT_USER,
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            "AppsUseLightTheme",RRF_RT_REG_DWORD,NULL,&light,&size) == ERROR_SUCCESS)
+        return !light;
+#elif defined(NX_HAVE_GIO)
+    /* GSettings updates its cache through the thread's main context. */
+    static GSettings *settings;
+    static int checked;
+    if (!checked) {
+        checked = 1;
+        GSettingsSchemaSource *source = g_settings_schema_source_get_default();
+        GSettingsSchema *schema = source ? g_settings_schema_source_lookup(
+            source,"org.gnome.desktop.interface",TRUE) : NULL;
+        if (schema) {
+            if (g_settings_schema_has_key(schema,"color-scheme"))
+                settings = g_settings_new_full(schema,NULL,NULL);
+            g_settings_schema_unref(schema);
+        }
+    }
+    if (settings) {
+        while (g_main_context_iteration(NULL,FALSE)) {}
+        char *scheme = g_settings_get_string(settings,"color-scheme");
+        int dark = strcmp(scheme,"prefer-dark") == 0;
+        g_free(scheme);
+        return dark;
+    }
+#endif
+    const char *bg = getenv("COLORFGBG");
+    if (bg && strrchr(bg,';')) {
+        int index = atoi(strrchr(bg,';')+1);
+        return index < 7 || index == 8;
+    }
+    return 1;
+}
+
+PROCEDURE(system_dark) {
+    static time_t last;
+    static int dark;
+    time_t now = time(NULL);
+    if (now != last) {
+        dark = desktop_dark();
+        last = now;
+    }
+    SETINT(RETURN,dark);
+    RESETSIGNAL
+}
+
+/* xterm approximations of gui/palettes.json in EPM index order. */
+static int solarized, dark_mode, direct_rgb;
+enum { SOLAR_BASE = 140, SOLAR_BODY_DARK = SOLAR_BASE+16, SOLAR_MUTED_LIGHT,
+       SOLAR_BAR_DARK, SOLAR_BAR_LIGHT };
+#ifndef _WIN32
+static int configure_rgb(int enable);
+#endif
+static short solar_colour(int index) {
+    static const short xterm[] = {234,32,100,36,160,162,166,240,66,32,100,36,166,62,136,230};
+    static const short ansi[] = {0,4,2,6,1,5,3,7,8,4,2,6,1,5,3,7};
+    if (direct_rgb) return SOLAR_BASE + index;
+    if (extended_colours) return xterm[index];
+    if (index == 15 && COLORS >= 16) return 15;
+    if (index == 8 && COLORS < 16) return dark_mode ? COLOR_WHITE : COLOR_BLACK;
+    return ansi[index] % COLORS;
+}
+
+static short solar_text(void) {
+    if (direct_rgb) return dark_mode ? SOLAR_BODY_DARK : solar_colour(8);
+    if (extended_colours) return dark_mode ? 244 : 241;
+    return dark_mode ? COLOR_WHITE : COLOR_BLACK;
+}
+
 static short pair_for(int bg, int fg) {
     static const int pc[] = {0,4,2,6,1,5,3,7,8,12,10,14,9,13,11,15};
     if (!colours) return 0;
@@ -59,6 +149,13 @@ static short pair_for(int bg, int fg) {
     short unused, paper = COLOR_BLUE;
     if (bg < 0) pair_content(1,&unused,&paper);
     else paper = pc[bg];
+    if (solarized) {
+        if (bg >= 0) paper = solar_colour(bg);
+        if (fg < 0 || (bg < 0 && fg == (dark_mode ? 0 : 15))) ink = solar_text();
+        else if (dark_mode && fg == 7 && extended_colours) ink = direct_rgb ? SOLAR_MUTED_LIGHT : 247;
+        else ink = solar_colour(fg);
+        if (ink == paper) ink = paper == solar_colour(0) ? solar_colour(15) : solar_colour(0);
+    }
     if (init_pair(next_pair, ink % COLORS, paper % COLORS) == ERR) return 1;
     pairs[next_pair] = (bg+1)*17+fg+1;
     return next_pair++;
@@ -70,6 +167,7 @@ static int bright[11];
 static int styled;
 
 static void defaults(void) {
+    solarized = 0;
     short blue = extended_colours ? 18 : COLOR_BLUE;
     init_pair(1,COLOR_WHITE,blue);
     init_pair(2,COLOR_WHITE,extended_colours ? 244 : COLOR_BLACK);
@@ -84,12 +182,35 @@ static void defaults(void) {
     styled = 0;
 }
 
+static void solar_theme(int dark) {
+    solarized = styled = 1;
+    dark_mode = dark;
+    short paper = solar_colour(dark ? 0 : 15), text = solar_text();
+    short bar = extended_colours ? (dark ? 235 : 254) : paper;
+    if (direct_rgb) bar = dark ? SOLAR_BAR_DARK : SOLAR_BAR_LIGHT;
+    short accent = solar_colour(dark ? 3 : 1);
+    short fg[] = {0,text,solar_colour(15),text,accent,solar_colour(12),accent,
+                  extended_colours ? (dark ? 242 : 245) : text,accent,accent,solar_colour(12)};
+    if (direct_rgb) fg[7] = dark ? solar_colour(7) : SOLAR_MUTED_LIGHT;
+    short bg[] = {0,paper,solar_colour(1),bar,bar,bar,paper,paper,bar,bar,bar};
+    for (int i=1; i<=10 && i<COLOR_PAIRS; ++i) {
+        init_pair(i,fg[i],bg[i]);
+        bright[i] = 0;
+    }
+}
+
 PROCEDURE(set_palette) {
     int id = GETINT(ARG0), fg = GETINT(ARG1), bg = GETINT(ARG2);
     static const short pc[] = {0,4,2,6,1,5,3,7,8,12,10,14,9,13,11,15};
     static const short ega[] = {16,19,34,37,124,127,130,250,240,63,83,87,203,207,227,231};
     if (colours) {
-        if (id == 0) defaults();
+        if (id == 0) {
+#ifndef _WIN32
+            direct_rgb = configure_rgb(fg == 1 && extended_colours);
+#endif
+            defaults();
+            if (fg == 1) solar_theme(bg);
+        }
         else if (id == -1) {
             bkgd(COLOR_PAIR(1) | (bright[1] ? A_BOLD : 0));
             attrset(COLOR_PAIR(1) | (bright[1] ? A_BOLD : 0));
@@ -272,8 +393,8 @@ PROCEDURE(draw_line) {
         else if (low < span_count && spans[low].start <= at) {
             ColourSpan span = spans[low];
             int fg = span.fg;
-            if (span.bg < 0 && fg >= 0 && fg < 7) fg += 8;
-            bold = fg >= 8 || fg < 0;
+            if (!solarized && span.bg < 0 && fg >= 0 && fg < 7) fg += 8;
+            bold = !solarized && (fg >= 8 || fg < 0);
 #ifdef _WIN32
             /* Use the native bold yellow pair for default string highlighting.
                Keep custom palettes and explicit backgrounds independent. */
@@ -326,13 +447,61 @@ PROCEDURE(set_style) {
 
 #include "nxsession.h"
 #include "filelist.h"
+#ifndef _WIN32
+#include <termios.h>
+#endif
+
+/* Run only explicit OS/! requests. Leave curses before handing the
+   terminal to the child, then consume the acknowledgement outside curses. */
+PROCEDURE(shell_command) {
+    const char *command = GETSTRING(ARG0);
+    def_prog_mode();
+    endwin();
+#ifndef _WIN32
+    fputs("\033[?2004l",stdout);
+#endif
+    fflush(stdout);
+    int status = system(command);
+#ifndef _WIN32
+    if (status >= 0) {
+        if (WIFEXITED(status)) status = WEXITSTATUS(status);
+        else if (WIFSIGNALED(status)) status = 128 + WTERMSIG(status);
+    }
+#endif
+    printf("\nExit %d  Press any key to return to nx2",status);
+    fflush(stdout);
+#ifdef _WIN32
+    int key = _getch();
+    if (key == 0 || key == 224) (void)_getch();
+#else
+    struct termios mode;
+    if (tcgetattr(STDIN_FILENO,&mode) == 0) {
+        cfmakeraw(&mode);
+        if (tcsetattr(STDIN_FILENO,TCSANOW,&mode) == 0) {
+            char keys[64];
+            while (read(STDIN_FILENO,keys,sizeof keys) < 0 && errno == EINTR) {}
+        }
+    }
+    fputs("\033[?2004h",stdout);
+#endif
+    fputs("\r\n",stdout);
+    fflush(stdout);
+    reset_prog_mode();
+    clearok(stdscr,TRUE);
+    SETINT(RETURN,status);
+    RESETSIGNAL
+}
+
 LOADFUNCS
-ADDPROC(file_list,"nxnative.filelist","b",".string","path=.string,resume=.int");
+ADDPROC(shell_command,"nxnative.shellcommand","b",".int","command=.string");
+ADDPROC(binary_prefix,"nxnative.binaryprefix","b",".int","path=.string");
+ADDPROC(file_list,"nxnative.filelist","b",".string","path=.string,resume=.int,message=.string");
 ADDPROC(flow_text,"nxnative.textflow","b",".string","request=.string,text=.string,expose point=.int");
 ADDPROC(filter_lines,"nxnative.linefilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");
 ADDPROC(macro_lines,"nxnative.macrofilter","b",".string","request=.string,text=.string,mask=.string,first=.int,last=.int");
 ADDPROC(overwrite_hex,"nxnative.hexdigit","b",".string","text=.string,row=.int,col=.int,digit=.string");
 ADDPROC(preview_lines,"nxnative.preview","b",".string","text=.string,mask=.string");
+ADDPROC(system_dark,"nxnative.systemdark","b",".int","");
 ADDPROC(set_palette,"nxnative.palette","b",".void","id=.int,fg=.int,bg=.int");
 ADDPROC(convert_eol,"nxnative.crlf","b",".string","text=.string,encode=.int");
 ADDPROC(gutter,"nxnative.gutter","b",".void","y=.int,active=.int,width=.int");
@@ -348,3 +517,51 @@ ADDPROC(cells,"nxnative.cells","b",".int","text=.string");
 ADDPROC(draw_line,"nxnative.draw","b",".void","y=.int,x=.int,scroll=.int,text=.string,offset=.int,first=.int,last=.int");
 ADDPROC(set_style,"nxnative.style","b",".void","style=.int");
 ENDLOADFUNCS
+
+#ifndef _WIN32
+/* term.h defines many common names as macros. Keep it after the editor code. */
+#include <term.h>
+
+/* ncurses on macOS only accepts short colour indices. Give the Solarized
+   slots private RGB expansions in this screen's setaf/setab capabilities.
+   This leaves the terminal's own palette and other applications untouched. */
+static int configure_rgb(int enable) {
+    static char *original_fg, *original_bg;
+    static char caps[2][1024];
+    static const unsigned rgb[] = {
+        0x002b36,0x268bd2,0x859900,0x2aa198,0xdc322f,0xd33682,0xcb4b16,0x586e75,
+        0x657b83,0x268bd2,0x859900,0x2aa198,0xcb4b16,0x6c71c4,0xb58900,0xfdf6e3,
+        0x839496,0x93a1a1,0x073642,0xeee8d5
+    };
+    if (!enable) {
+        if (direct_rgb) {
+            set_a_foreground = original_fg;
+            set_a_background = original_bg;
+        }
+        return 0;
+    }
+    if (direct_rgb) return 1;
+    const char *ct = getenv("COLORTERM"), *program = getenv("TERM_PROGRAM");
+    if (!(ct && (!strcmp(ct,"truecolor") || !strcmp(ct,"24bit"))) &&
+        !(program && !strcmp(program,"iTerm.app"))) return 0;
+    if (!set_a_foreground || !set_a_background) return 0;
+    original_fg = set_a_foreground;
+    original_bg = set_a_background;
+    for (int side=0; side<2; ++side) {
+        char *cap = caps[side];
+        size_t used = snprintf(cap,sizeof caps[side],"\033[%d;%%?",side ? 48 : 38);
+        for (size_t i=0; i<sizeof rgb/sizeof *rgb; ++i) {
+            unsigned c = rgb[i];
+            int n = snprintf(cap+used,sizeof caps[side]-used,
+                "%%p1%%{%d}%%=%%t2;%u;%u;%u%%e",SOLAR_BASE+(int)i,c>>16,(c>>8)&255,c&255);
+            if (n<0 || (size_t)n >= sizeof caps[side]-used) return 0;
+            used += n;
+        }
+        if (sizeof caps[side]-used < sizeof "5;%p1%d%;m") return 0;
+        strcpy(cap+used,"5;%p1%d%;m");
+    }
+    set_a_foreground = caps[0];
+    set_a_background = caps[1];
+    return 1;
+}
+#endif

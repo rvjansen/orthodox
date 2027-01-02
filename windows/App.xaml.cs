@@ -283,6 +283,24 @@ sealed partial class Editor : Window
         return true;
     }
 
+    static async Task<(int Code, string Output)> ShellOutput(string line, string? directory)
+    {
+        if (line.Length == 0) throw new ArgumentException("Use OS command or !command");
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+        {
+            Arguments = "/d /s /c \"" + line + "\"",
+            WorkingDirectory = directory ?? Environment.CurrentDirectory,
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        using var child = Process.Start(info) ?? throw new IOException("Cannot start cmd.exe");
+        child.StandardInput.Close();
+        var output = child.StandardOutput.ReadToEndAsync();
+        var errors = child.StandardError.ReadToEndAsync();
+        await child.WaitForExitAsync();
+        return (child.ExitCode, (await output) + (await errors));
+    }
+
     async Task Execute(string request, bool remember = true)
     {
         request = request.Trim();
@@ -296,6 +314,25 @@ sealed partial class Editor : Window
         }
         command.Text = "";
         text.Focus(FocusState.Programmatic);
+        if (op == "os" || request.StartsWith('!'))
+        {
+            status.Text = "Running OS command…";
+            var (code, output) = await ShellOutput(request[(op == "os" ? 2 : 1)..].Trim(),
+                Path.GetDirectoryName(path));
+            status.Text = $"OS exit {code}";
+            var dialog = new ContentDialog
+            {
+                XamlRoot = text.XamlRoot, Title = status.Text, CloseButtonText = "Close",
+                Content = new ScrollViewer
+                {
+                    MaxHeight = 400, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Content = new TextBlock { Text = output, IsTextSelectionEnabled = true,
+                        FontFamily = new FontFamily("Consolas") }
+                }
+            };
+            await dialog.ShowAsync();
+            return;
+        }
         if (op == "splitj" || ((op.StartsWith("ts", StringComparison.Ordinal) || op.StartsWith("tf", StringComparison.Ordinal))
             && op[2..].All(char.IsAsciiDigit)))
         {

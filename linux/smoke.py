@@ -119,6 +119,24 @@ print("GTK highlighting passed")
 from nepm import GLib, ROOT
 import time
 
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "shell.txt"
+    path.write_text("unchanged")
+    editor = Editor(app, path)
+    editor.command.set_text("!printf 'MiX  Case' > result; exit 7")
+    editor.execute(editor.command)
+    deadline = time.monotonic() + 5
+    while editor.status.get_text() != "OS exit 7" and time.monotonic() < deadline:
+        GLib.MainContext.default().iteration(False)
+        time.sleep(.005)
+    assert editor.status.get_text() == "OS exit 7"
+    assert (path.parent / "result").read_text() == "MiX  Case"
+    assert not editor.buffer.get_modified()
+    for popup in list(Gtk.Window.get_toplevels()):
+        if popup.get_transient_for() == editor:
+            popup.destroy()
+    editor.destroy()
+
 if (ROOT / "build/nepm-helper").exists():
     editor = Editor(app)
     editor.buffer.set_text("a\nb")

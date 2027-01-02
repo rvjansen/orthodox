@@ -42,11 +42,29 @@ Edit the Markdown in the publication root. TextTools turns hidden
 chapter files use a new Markdown basename and add the corresponding
 `\input{basename}` to the master before `\backmatter`.
 
-The nx2 captures use the terminal colors and cell positions from live tmux
-sessions, with temporary directory names shortened to `/work`. The common
-cell layout and colors are in `nx2/terminal.tex`. Individual captures are in
-`nx2/screen.tex`, `nx2/hex.tex` and `nx2/images/`.
+## Screenshots and drawings
 
-Run `sh doc/figures.sh` after changing the keyboard or screen drawing,
-then rebuild the books. This step uses TikZ, the standalone class and
-Poppler's pdftocairo. The PNG files are included for normal book builds.
+The printed nx2 and nepm manuals use Solarized Light. The README uses
+Solarized Dark. Both sets include native macOS window frames. The Ubuntu
+GTK example keeps its original Linux appearance.
+
+Run `sh doc/screenshots.sh` from the repository root on macOS with a
+graphical session and screen recording access for screencapture. The
+script opens and captures its own windows. Allow them to remain active
+until the script finishes. It builds a separate AppKit host with temporary
+preferences and stages the PNG files under `build/manual/captures`
+before copying them to the manuals and README.
+
+The nepm examples use the actual editor views. The nx2 examples display
+saved terminal cells in AppKit windows. The cells come from tmux sessions
+with working paths shortened to `/work`. Edit the layout and Solarized
+colours in `nx2/terminal.tex`, the individual captures in `nx2/*.tex`
+and `nx2/images/`, and the nepm examples in `screenshots.swift`.
+Run `sh doc/terminal-figures.sh` to preview terminal PDFs without capturing
+windows. The EOS2 illustration uses the profile's key bindings without
+its colour overrides.
+
+Run `sh doc/figures.sh` for the keyboard drawings. This step uses TikZ,
+the standalone class and Poppler's pdftocairo. The PNG files are included
+for normal book builds. After updating illustrations, rebuild the affected
+books with `sh doc/build.sh nx2 nepm`.

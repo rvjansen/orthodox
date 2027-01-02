@@ -7,13 +7,15 @@ NEPM is a graphical editor in the tradition of the OS/2 Enhanced Editor. Each wi
 <!--index:Command field-->
 <!--index:Toolbar-->
 
-![Editing a command processor in NEPM on macOS](../../docs/screenshots/nepm-macos.png)
+![Editing a command processor in NEPM on macOS](images/nepm-macos.png)
 
 Read down the window. The menu row begins with File and Edit. The toolbar gives quick access to files, the clipboard, search, macros and the other open documents. Pause over a button to read its name. Below the text are the command field and the position and file information.
 
 Press **Escape** while editing. Type `new` and press **Return**. A new document opens. Press **Escape** again, type `q` and press **Escape** a second time. You have returned to your text without closing the window.
 
 Throughout this book *enter* means to press **Escape** in the text, type a command and press **Return**. In the command field, use **Up** and **Down** to recall previous commands. You can edit one before running it.
+
+To run a shell command, enter `OS git status` or `!git status`. NEPM shows output and the exit code in a separate window. Use commands that need no keyboard input. Each command starts in the current file’s directory or, for an untitled file, the application’s working directory. Save first if the command needs your latest changes.
 
 ## Choosing the application
 
@@ -299,7 +301,7 @@ The editor sends one hexadecimal line representing the UTF-8 text. X2C decodes i
 
 Choose **Run Macro** from the Macro menu and open `macros/tools.e`. Look between Window and Help. Open Tools and try **Insert ISO Date** in a scratch document. Use **Longest Line** to move to the first longest line.
 
-![The Tools menu installed by an E program](../../docs/screenshots/nepm-tools.png)
+![The Tools menu installed by an E program](images/nepm-tools.png)
 
 If you linked the file instead, enter `toolsmenu` to activate it. To make a menu of your own, link this example and enter `mymenu`.
 
