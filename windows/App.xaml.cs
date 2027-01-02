@@ -317,7 +317,7 @@ sealed partial class Editor : Window
         if (op == "os" || request.StartsWith('!'))
         {
             status.Text = "Running OS command…";
-            var (code, output) = await ShellOutput(request[(op == "os" ? 2 : 1)..].Trim(),
+            var (code, shellOutput) = await ShellOutput(request[(op == "os" ? 2 : 1)..].Trim(),
                 Path.GetDirectoryName(path));
             status.Text = $"OS exit {code}";
             var dialog = new ContentDialog
@@ -326,7 +326,7 @@ sealed partial class Editor : Window
                 Content = new ScrollViewer
                 {
                     MaxHeight = 400, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    Content = new TextBlock { Text = output, IsTextSelectionEnabled = true,
+                    Content = new TextBlock { Text = shellOutput, IsTextSelectionEnabled = true,
                         FontFamily = new FontFamily("Consolas") }
                 }
             };
