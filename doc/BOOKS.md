@@ -12,35 +12,30 @@ function labels. NEPM uses the application screenshots in `docs/screenshots`.
     sh doc/build.sh t2
     sh doc/build.sh nx2 nepm
 
-The script runs the ooRexx entry point in `~/apps/TextTools`. Set
+The script uses the ooRexx preprocessors in `~/apps/TextTools`. Set
 `TEXTTOOLS` to use another checkout. Install ooRexx (`rexx`), Pandoc with
 `--syntax-highlighting=none` support, XeLaTeX, MakeIndex, Biber and
 xdvipdfmx. The original book fonts are Minion Pro, Avenir Next, IBM Plex
 Mono, Bodoni URW Light and TeX Gyre Pagella. Make sure XeLaTeX can see
-the system and user fonts. TextTools runs XeLaTeX with shell escape, so
+the system and user fonts. The script runs XeLaTeX with shell escape, so
 build trusted sources only.
 
 The script leaves working files in each publication's ignored `tex/book`
 directory. After a successful build it copies the named PDF to
 `doc/nx2/manual.pdf`, `doc/t2/manual.pdf` or `doc/nepm/manual.pdf`.
 
-## Work directly in TextTools
+## Index entries
 
-For example, to work on T2 from the repository root, run
+Edit the Markdown in the publication root. Put each index term on its own
+line, for example `<!--index:Command line-->`. Use letters, digits, spaces,
+periods and hyphens. For another chapter, use a new Markdown basename and
+add the corresponding `\input{basename}` to the master before `\backmatter`.
 
-    mkdir -p doc/t2/tex/book
-    cd doc/t2/tex/book
-    rexx ~/apps/TextTools/build.rexx prepare
-    rexx ~/apps/TextTools/build.rexx
-
-The first command after changing directories stops after conversion. The
-second builds `t2.pdf` there. Use the wrapper to refresh the published copy.
-For another book replace `t2` with `nx2` or `nepm`.
-
-Edit the Markdown in the publication root. TextTools turns hidden
-`<!--index:Command line-->` entries into page references. For additional
-chapter files use a new Markdown basename and add the corresponding
-`\input{basename}` to the master before `\backmatter`.
+Use `sh doc/build.sh` for these books. It converts the complete index
+markers to LaTeX before Pandoc can wrap a term across lines. It compares
+the terms in the generated `.idx` file with the manuscript, including
+repeated entries, before replacing the published PDF. Running the generic
+TextTools driver directly skips this conversion and check.
 
 ## Screenshots and drawings
 
