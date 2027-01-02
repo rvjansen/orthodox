@@ -44,5 +44,16 @@ jobs:
         shell: bash
         run: |
           if [[ $RUNNER_OS == Windows ]]; then export CC=cl CXX=cl; fi
-          cmake -S sdk-src -B sdk -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DENABLE_LLAMA=OFF -DCREXX_BUILD_RESEARCH_COMPILERS=OFF -DENABLE_PARSER_MODE=OFF -DCREXX_ENABLE_JIT=OFF
-          cmake --build sdk --parallel 3 --target rxpa-contract rxc rxas rxvm rxvme crexxsaa rxforge rxvml rxpashim rxstdlib_forge fs_provider_package console_provider_package library llcbrowser llccompiler llcdynamic llctarget
+          opts=(-DCREXX_ENABLE_JIT=OFF)
+          if [[ $RUNNER_OS == macOS ]]; then
+            llvm=$(bash sdk-src/scripts/ci-macos-llvm.sh "macos-$(uname -m)")
+            opts=(-DCREXX_ENABLE_JIT=ON "-DLLVM_DIR=$llvm")
+          fi
+          cmake -S sdk-src -B sdk -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DENABLE_LLAMA=OFF -DCREXX_BUILD_RESEARCH_COMPILERS=OFF -DENABLE_PARSER_MODE=OFF "${opts[@]}"
+          cmake --build sdk --parallel 3 --target rxpa-contract rxc rxas rxvm rxvme crexxsaa rxforge rxvml rxpashim rxc-b rxc-c rxc-g cstream_provider_package id_provider_package _platform_provider_package _keyaccess_provider_package fs_provider_package console_provider_package library llcbrowser llccompiler llcdynamic llctarget
+      - run: python3 .github/scripts/kit.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error

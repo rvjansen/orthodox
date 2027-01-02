@@ -6,6 +6,8 @@
 #include <io.h>
 #else
 #include <unistd.h>
+#include <limits.h>
+#include <stdlib.h>
 #endif
 
 #include <errno.h>
@@ -193,7 +195,14 @@ int main(int argc, char **argv) {
     char library[4096];
     if (!tools || snprintf(library,sizeof library,"%s/library.rxbin",tools)>=sizeof library) return 1;
 #else
+#ifdef NX_BUNDLED
+    char tools[PATH_MAX], library[PATH_MAX];
+    if (!realpath(argv[0],tools)) return 1;
+    *strrchr(tools,'/') = 0;
+    if (snprintf(library,sizeof library,"%s/library.rxbin",tools)>=sizeof library) return 1;
+#else
     const char *tools = TOOLS, *library = TOOLS "/library.rxbin";
+#endif
     FILE *channel;
     if (argc == 5 && !strcmp(argv[4],"--stdio")) {
         channel = fdopen(dup(STDOUT_FILENO),"w");

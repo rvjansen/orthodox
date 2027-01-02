@@ -34,11 +34,13 @@ func run(_ program: String, _ args: [String], input: String = "") throws -> Stri
     let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at: dir, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: dir) }
-    let bin = try String(contentsOf: resources.appendingPathComponent("toolpath"), encoding: .utf8)
+    let bin = resources.appendingPathComponent("../MacOS/rxc").standardizedFileURL
+    let tools = try fm.isExecutableFile(atPath: bin.path) ? bin.deletingLastPathComponent().path + "/" :
+        String(contentsOf: resources.appendingPathComponent("toolpath"), encoding: .utf8)
     func invoke(_ tool: String, _ arguments: [String]) throws -> String {
         let p = Process()
         p.currentDirectoryURL = dir
-        p.executableURL = URL(fileURLWithPath: tool.hasPrefix("/") ? tool : bin + tool)
+        p.executableURL = URL(fileURLWithPath: tool.hasPrefix("/") ? tool : tools + tool)
         p.arguments = arguments
         let paths = ["in","out","err"].map { dir.appendingPathComponent($0) }
         for (path, value) in zip(paths, [input,"",""]) { try Data(value.utf8).write(to: path) }
@@ -192,6 +194,9 @@ private final class PaletteController: NSObject {
 let projectRoot: String = {
     if let home = ProcessInfo.processInfo.environment["NEPMHOME"], !home.isEmpty {
         return URL(fileURLWithPath:(home as NSString).expandingTildeInPath).standardizedFileURL.path
+    }
+    if FileManager.default.fileExists(atPath: resources.appendingPathComponent("nepm.pro").path) {
+        return resources.path
     }
     return (try? String(contentsOf:resources.appendingPathComponent("projectpath"),
                         encoding:.utf8)) ?? FileManager.default.currentDirectoryPath
