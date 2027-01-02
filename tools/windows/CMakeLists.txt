@@ -31,6 +31,7 @@ target_compile_features(nxnative PRIVATE cxx_std_17)
 foreach(plugin curses nxnative)
     target_include_directories(${plugin} BEFORE PRIVATE "${CREXX_SOURCE_DIR}/rxpa"
         "${CREXX_BUILD_DIR}/generated" "${root}" "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_options(${plugin} PRIVATE "$<$<COMPILE_LANGUAGE:C>:-include${root}/tools/nx2-manifest.h>")
     target_link_libraries(${plugin} PRIVATE nx2pdc)
     target_link_options(${plugin} PRIVATE -static-libgcc -static-libstdc++)
 endforeach()
@@ -65,6 +66,16 @@ if(NOT CMAKE_CROSSCOMPILING)
     # Compile both programs with the same installation used by the smoke test.
     find_program(NX2_RXVME NAMES rxvme.exe REQUIRED)
     get_filename_component(tools "${NX2_RXVME}" DIRECTORY)
+    # Current Level B compilers import RXBIN contracts instead of loading DLLs.
+    set(contracts "")
+    if(EXISTS "${tools}/rxpa-contract.exe")
+        foreach(plugin curses nxnative)
+            add_custom_command(OUTPUT "rx${plugin}.rxbin"
+                COMMAND "${tools}/rxpa-contract.exe" --rxbin "$<TARGET_FILE:${plugin}>" -o "rx${plugin}.rxbin"
+                DEPENDS ${plugin} VERBATIM)
+            list(APPEND contracts "rx${plugin}.rxbin")
+        endforeach()
+    endif()
     set(macro_modules "")
     foreach(module llcbrowser llccompiler llcdynamic llctarget)
         if(NOT EXISTS "${tools}/${module}.rxbin")
@@ -81,7 +92,7 @@ if(NOT CMAKE_CROSSCOMPILING)
         COMMAND "${CMAKE_COMMAND}" "-Dinputs=${inputs}" -P "${CMAKE_CURRENT_SOURCE_DIR}/join.cmake"
         COMMAND "${tools}/rxc.exe" -i "${CMAKE_CURRENT_BINARY_DIR}" nx2b.crexx
         COMMAND "${tools}/rxas.exe" nx2b.rxas
-        DEPENDS curses nxnative ${inputs} join.cmake VERBATIM)
+        DEPENDS curses nxnative ${contracts} ${inputs} join.cmake VERBATIM)
     add_custom_command(OUTPUT nxdriver.rxbin
         COMMAND "${CMAKE_COMMAND}" -E copy "${root}/xhost.rexx" nxdriver.rexx
         COMMAND "${tools}/rxc.exe" nxdriver.rexx

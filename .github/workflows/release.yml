@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, ubuntu-24.04, windows-2022]
+        os: ${{ fromJSON(contains(github.event.head_commit.message, '[windows-only]') && '["windows-2022"]' || '["macos-15","macos-15-intel","ubuntu-24.04","windows-2022"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
