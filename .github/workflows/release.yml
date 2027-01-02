@@ -33,7 +33,7 @@ jobs:
         uses: microsoft/setup-msbuild@v2
         with:
           msbuild-architecture: x64
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: sdk
         with:
           path: |
@@ -51,6 +51,13 @@ jobs:
           fi
           cmake -S sdk-src -B sdk -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DENABLE_LLAMA=OFF -DCREXX_BUILD_RESEARCH_COMPILERS=OFF -DENABLE_PARSER_MODE=OFF "${opts[@]}"
           cmake --build sdk --parallel 3 --target rxpa-contract rxc rxas rxvm rxvme crexxsaa rxforge rxvml rxpashim rxc-b rxc-c rxc-g cstream_provider_package id_provider_package _platform_provider_package _keyaccess_provider_package fs_provider_package console_provider_package library llcbrowser llccompiler llcdynamic llctarget
+      - if: steps.sdk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            sdk/bin
+            sdk/generated
+          key: sdk-${{ matrix.os }}-d294a20-v1
       - run: python3 .github/scripts/kit.py
       - uses: actions/upload-artifact@v4
         with:

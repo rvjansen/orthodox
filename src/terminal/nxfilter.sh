@@ -1,6 +1,11 @@
 #!/bin/sh
 # fd 3 carries the hex line from the editor and one terminated response.
 set -eu
+if [ -n "${NX2_BIN:-}" ] && [ -x "$NX2_BIN/nepm.app/Contents/MacOS/rxc" ]; then
+    export PATH="$NX2_BIN/nepm.app/Contents/MacOS:$PATH"
+elif [ -n "${NX2_BIN:-}" ] && [ -x "$NX2_BIN/rxc" ]; then
+    export PATH="$NX2_BIN:$PATH"
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 IFS= read -r data <&3

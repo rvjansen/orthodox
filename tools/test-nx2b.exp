@@ -857,7 +857,7 @@ HIGHLIGHT_KEYWORD = _RESET}
     send -- "\021"
     finish
     file delete $sample
-    set stty_init "rows 12 columns 100"
+    set stty_init "rows 12 columns [expr {max(100, [string length [file normalize $path]] + 16)}]"
     putfile "abc\ndef"
     spawn build/$editor --profile eos2.pro $path
     see "F1=Help  2=Save  3=Quit  4=File"

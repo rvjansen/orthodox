@@ -56,6 +56,8 @@ for pattern in ("*.rxbin", "*.rxvmplugin", "*.dll", "*.dylib", "*.so*",
                 "providers/*.rxplugin",
                 "providers/*.json"):
     for path in runtime.glob(pattern):
+        if "jit_orc" in path.name:
+            continue
         copy(path, out / path.relative_to(runtime))
 
 if not mac:
@@ -63,6 +65,7 @@ if not mac:
         *(["-A", "x64"] if win else []))
     run("cmake", "--build", "build/syntax", "--config", "Release", "--target", "install")
 if win:
+    copy("windows/nx2.pro", kit / "windows/nx2.pro")
     run("cmd", "/c", "windows\\build-t2.cmd")
     for module in ("nepm", "xhost"):
         shutil.copy2(module + ".rexx", "build")
@@ -76,7 +79,8 @@ if win:
     run("ctest", "--test-dir", "build-win", "--output-on-failure")
     for pattern in ("nx*.exe", "*.rxplugin", "*.dll", "*.rxbin"):
         for path in Path("build-win").glob(pattern):
-            copy(path, out / path.name)
+            if path.name != "nx2-smoke.exe":
+                copy(path, out / path.name)
     run("msbuild", "windows/Nepm.csproj", "-restore", "-m", "-p:Configuration=Release", "-p:Platform=x64")
     exe = next(Path("windows/bin").rglob("Nepm.exe"))
     copy(exe.parent, kit / "WinUI")
@@ -87,11 +91,16 @@ else:
     run("cc", "-O2", "-DNX_BUNDLED", "-I", src / "interpreter", "src/terminal/nxhost.c",
         "-L", runtime, "-lcrexxsaa", "-Wl,-rpath," + ("@loader_path" if mac else "$ORIGIN"),
         "-o", out / "nxhost")
+    copy("src/terminal/nxfilter.sh", kit / "src/terminal/nxfilter.sh")
     for file in ("nxdriver.rxbin", "nx2", "t2"):
         copy("build/" + file, out / file)
     for file in (["t2"] if mac else ["nx2", "t2"]):
         script = out / file
-        script.write_text(script.read_text().replace('set -eu\n', 'set -eu\nexport PATH="$(cd "$(dirname "$0")" && pwd):$PATH"\n'))
+        location = "$bin/nepm.app/Contents/MacOS" if mac else "$bin"
+        lines = script.read_text().splitlines(keepends=True)
+        index = next(i for i, line in enumerate(lines) if line.startswith("bin="))
+        lines.insert(index + 1, f'export PATH="{location}:$PATH"\n')
+        script.write_text("".join(lines))
     if mac:
         app = out / "nepm.app"
         copy("build/nepm.app", app)
@@ -100,9 +109,14 @@ else:
             (res / file).unlink()
         for item in assets:
             copy(item, res / item)
-        for file in out.iterdir():
+        for file in list(out.iterdir()):
             if file.name not in ("nepm.app", "nx2", "t2"):
-                copy(file, app / "Contents/MacOS" / file.name)
+                if file.name == "nxdriver.rxbin":
+                    continue
+                target = app / "Contents/MacOS" / file.name
+                file.replace(target)
+                if file.name == "nxhost":
+                    file.symlink_to(target.relative_to(out))
         run("codesign", "--force", "--deep", "--sign", "-", app)
         run("codesign", "--verify", "--deep", app)
         run(app / "Contents/MacOS/nepm", "--test", cwd=kit, timeout=100)
@@ -112,12 +126,21 @@ else:
             copy("build/" + item, out / item)
         copy("linux", kit / "linux")
         launcher(out / "nepm", '/usr/bin/python3 "$bin/../linux/nepm.py"')
-        run("xvfb-run", "-a", "/usr/bin/python3", "linux/smoke.py", cwd=kit, timeout=90)
+
 copy("build/t2.rxbin", out / "t2.rxbin")
 os.environ["PATH"] = str(out) + os.pathsep + os.environ["PATH"].split(os.pathsep, 1)[1]
 if win:
+    run(root / "build-win/nx2-smoke.exe", cwd=out, timeout=120)
     run(kit / "WinUI/Nepm.exe", "--smoke", cwd=kit, timeout=120)
 else:
+    if not mac:
+        run("xvfb-run", "-a", "/usr/bin/python3", "-B", "linux/smoke.py", cwd=kit, timeout=90)
     run(out / "nx2", "--help", cwd=kit)
     run(out / "t2", "--help", cwd=kit)
+    (kit / "tools").symlink_to(root / "tools", target_is_directory=True)
+    try:
+        run("expect", "tools/test-t2.exp", cwd=kit, timeout=180)
+        run("expect", "tools/test-nx2b.exp", "nx2", cwd=kit, timeout=600)
+    finally:
+        (kit / "tools").unlink()
 shutil.make_archive(str(root / "dist" / name), "zip" if win else "gztar", kit.parent, name)
