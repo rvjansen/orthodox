@@ -12,7 +12,8 @@ if [ ! -t 0 ] || [ ! -t 1 ]; then
 fi
 saved=$(stty -g)
 restore() {
-    stty "$saved"
+    # A disconnected PTY cannot be restored. Preserve the VM exit status.
+    stty "$saved" 2>/dev/null || return 0
     printf '\033[0m\033[?25h\033[?2004l'
 }
 trap restore EXIT

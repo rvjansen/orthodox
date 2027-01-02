@@ -34,8 +34,9 @@ def check(editor, profile):
                 if not chunk:
                     raise RuntimeError("nx2 exited before the hangup")
                 data += chunk
-        if child.wait(timeout=4) != 0:
-            raise RuntimeError("nx2 failed during terminal hangup")
+        status = child.wait(timeout=4)
+        if status != 0:
+            raise RuntimeError(f"nx2 exited with status {status} during terminal hangup")
     finally:
         if child.poll() is None:
             os.killpg(child.pid, signal.SIGKILL)
