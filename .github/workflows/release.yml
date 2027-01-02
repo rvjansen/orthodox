@@ -1,0 +1,48 @@
+name: Release kits
+on:
+  push:
+    branches: ['release/*']
+permissions:
+  contents: read
+jobs:
+  kit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: rvjansen/CREXX
+          ref: d294a20ccecf600913b9bbb21f1b29a1c7607f87
+          path: sdk-src
+      - uses: actions/checkout@v4
+        with:
+          repository: rvjansen/crxcurses
+          ref: 320290279674235fae12c0abd52e62efba903d06
+          path: build/crxcurses-work
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libncurses-dev python3-gi gir1.2-gtk-4.0 xvfb xauth expect
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - if: runner.os == 'Windows'
+        uses: microsoft/setup-msbuild@v2
+        with:
+          msbuild-architecture: x64
+      - uses: actions/cache@v4
+        id: sdk
+        with:
+          path: |
+            sdk/bin
+            sdk/generated
+          key: sdk-${{ matrix.os }}-d294a20-v1
+      - if: steps.sdk.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then export CC=cl CXX=cl; fi
+          cmake -S sdk-src -B sdk -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DENABLE_LLAMA=OFF -DCREXX_BUILD_RESEARCH_COMPILERS=ON -DENABLE_PARSER_MODE=OFF -DCREXX_ENABLE_JIT=OFF
+          cmake --build sdk --parallel 3 --target rxpa-contract rxc rxas rxvm rxvme crexxsaa rxforge rxvml rxpashim rxstdlib_forge fs_provider_package console_provider_package library llcbrowser llccompiler llcdynamic llctarget
