@@ -102,7 +102,10 @@ readkey: procedure = .int
   event = rxcurses..getch()
   if waitMillis > 0 then do
     call rxcurses..timeout -1
-    if event == "" then return 0
+    if event == "" then do
+      if nxnative..terminalclosed() then return 8
+      return 0
+    end
   end
   if event == '1b'x then return readpaste(handle,event)
   if event == "" then return 8

@@ -449,7 +449,21 @@ PROCEDURE(set_style) {
 #include "filelist.h"
 #ifndef _WIN32
 #include <termios.h>
+#include <poll.h>
 #endif
+
+/* crxcurses reports both a timed-out read and a disconnected PTY as "".
+   Check only for terminal errors, leaving any queued input for wgetch. */
+PROCEDURE(terminal_closed) {
+    int closed = 0;
+#ifndef _WIN32
+    struct pollfd input = {STDIN_FILENO, POLLIN, 0};
+    if (poll(&input,1,0) > 0)
+        closed = (input.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0;
+#endif
+    SETINT(RETURN,closed);
+    RESETSIGNAL
+}
 
 /* Run only explicit OS/! requests. Leave curses before handing the
    terminal to the child, then consume the acknowledgement outside curses. */
@@ -493,6 +507,7 @@ PROCEDURE(shell_command) {
 }
 
 LOADFUNCS
+ADDPROC(terminal_closed,"nxnative.terminalclosed","b",".int","");
 ADDPROC(shell_command,"nxnative.shellcommand","b",".int","command=.string");
 ADDPROC(binary_prefix,"nxnative.binaryprefix","b",".int","path=.string");
 ADDPROC(file_list,"nxnative.filelist","b",".string","path=.string,resume=.int,message=.string");

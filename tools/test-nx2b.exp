@@ -55,6 +55,9 @@ proc finish {} {
     if {[lrange [wait] 2 end] ne {0 0}} {error "Editor failed"}
 }
 if {$curses} {
+    if {[auto_execok python3] ne ""} {
+        puts [exec python3 tools/test-nx2-hangup.py build/$editor 2>@1]
+    }
     # Match the SGR background of the data area, independent of OS appearance.
     set pf "$dir/theme.pro"
     set f [open $pf w]
